@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Каталог оборудования</title>
+  <script src="https://telegram.org/js/telegram-web-app.js?59"></script>
+  <link rel="stylesheet" href="styles.css?v=1">
+</head>
+<body>
+  <header class="top">
+    <div class="top-row">
+      <button class="icon-btn" id="backBtn" hidden aria-label="Назад">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <h1 id="title"></h1>
+      <div class="lang" role="group" aria-label="Language">
+        <button data-lang="ru">RU</button><button data-lang="uz">UZ</button>
+      </div>
+    </div>
+    <label class="search" id="searchBox">
+      <svg viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="search" type="search" autocomplete="off" enterkeyhint="search">
+    </label>
+  </header>
+
+  <main id="view" aria-live="polite"></main>
+
+  <!-- Shown only outside Telegram (browser preview); in Telegram the native MainButton is used -->
+  <div class="fallback-bar" id="fallbackBar" hidden><button id="fallbackBtn"></button></div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="app.js?v=1"></script>
+</body>
+</html>

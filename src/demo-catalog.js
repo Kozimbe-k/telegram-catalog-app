@@ -1,0 +1,81 @@
+'use strict';
+// Sample data used when MOYSKLAD_TOKEN is not set, so the app can be tried right away.
+// Folder names follow the same conventions as in MoySklad: "01. Русский | O'zbekcha".
+
+const folders = [
+  { id: 'cardio', parentId: null, name: '01. Кардио | Kardio' },
+  { id: 'treadmills', parentId: 'cardio', name: '1. Беговые дорожки | Yugurish yo\'lakchalari' },
+  { id: 'bikes', parentId: 'cardio', name: '2. Велотренажёры | Velotrenajyorlar' },
+  { id: 'ellipticals', parentId: 'cardio', name: '3. Эллиптические тренажёры | Ellips trenajyorlari' },
+  { id: 'stairs', parentId: 'cardio', name: '4. Лестницы и степперы | Zinapoya va stepperlar' },
+  { id: 'free', parentId: null, name: '02. Свободные веса | Erkin og\'irliklar' },
+  { id: 'dumbbells', parentId: 'free', name: '1. Гантели | Gantellar' },
+  { id: 'barbells', parentId: 'free', name: '2. Штанги и грифы | Shtangalar va grif' },
+  { id: 'plates', parentId: 'free', name: '3. Диски | Disklar' },
+  { id: 'benches', parentId: 'free', name: '4. Скамьи и стойки | Skameyka va stoykalar' },
+  { id: 'selector', parentId: null, name: '03. Силовые блочные | Blokli trenajyorlar' },
+  { id: 'sel-upper', parentId: 'selector', name: '1. Верх тела | Tananing yuqori qismi' },
+  { id: 'sel-lower', parentId: 'selector', name: '2. Ноги и ягодицы | Oyoq va dumba' },
+  { id: 'plate-loaded', parentId: null, name: '04. Нагружаемые дисками | Disk yuklanadigan trenajyorlar' },
+  { id: 'functional', parentId: null, name: '05. Функциональный тренинг | Funksional trening' },
+];
+
+let n = 0;
+const p = (folderId, ru, uz, descRu, descUz) => ({
+  id: `demo-${++n}`,
+  folderId,
+  name: ru,
+  nameUz: uz,
+  description: descRu,
+  descriptionUz: descUz,
+  article: `DM-${String(1000 + n)}`,
+  images: null,
+});
+
+const products = [
+  p('treadmills', 'Беговая дорожка T-700 Pro', 'Yugurish yo\'lakchasi T-700 Pro',
+    'Коммерческая беговая дорожка.\nДвигатель 4 л.с. (AC), скорость 0,8–20 км/ч, наклон 0–15%.\nБеговое полотно 157×56 см, макс. вес пользователя 180 кг.',
+    'Tijoriy yugurish yo\'lakchasi.\nDvigatel 4 o.k. (AC), tezlik 0,8–20 km/soat, qiyalik 0–15%.\nYugurish yuzasi 157×56 sm, foydalanuvchining maks. vazni 180 kg.'),
+  p('treadmills', 'Беговая дорожка T-500', 'Yugurish yo\'lakchasi T-500',
+    'Полукоммерческая беговая дорожка. Скорость до 18 км/ч, наклон до 12%.',
+    'Yarim tijoriy yugurish yo\'lakchasi. Tezlik 18 km/soatgacha, qiyalik 12% gacha.'),
+  p('treadmills', 'Изогнутая беговая дорожка Curve', 'Egri yugurish yo\'lakchasi Curve',
+    'Механическая изогнутая дорожка без электропитания для интервальных тренировок.',
+    'Elektr quvvatisiz mexanik egri yo\'lakcha, intervalli mashg\'ulotlar uchun.'),
+  p('bikes', 'Велотренажёр вертикальный U-300', 'Vertikal velotrenajyor U-300',
+    'Электромагнитная система нагрузки, 25 уровней.', 'Elektromagnit yuklama tizimi, 25 daraja.'),
+  p('bikes', 'Велотренажёр горизонтальный R-300', 'Gorizontal velotrenajyor R-300',
+    'Удобное сиденье со спинкой, подходит для реабилитации.', 'Suyanchiqli qulay o\'rindiq, reabilitatsiya uchun mos.'),
+  p('bikes', 'Сайкл-тренажёр S-90', 'Sayk trenajyori S-90',
+    'Маховик 20 кг, магнитная нагрузка, для групповых занятий.', 'Maxovik 20 kg, magnit yuklama, guruh mashg\'ulotlari uchun.'),
+  p('bikes', 'Воздушный байк Air-B', 'Havo velotrenajyori Air-B',
+    'Сопротивление воздуха, для кроссфита и HIIT.', 'Havo qarshiligi, krossfit va HIIT uchun.'),
+  p('ellipticals', 'Эллиптический тренажёр E-600', 'Ellips trenajyori E-600',
+    'Длина шага 51 см, 20 уровней нагрузки.', 'Qadam uzunligi 51 sm, 20 yuklama darajasi.'),
+  p('stairs', 'Лестница-эскалатор C-100', 'Eskalator-zinapoya C-100',
+    'Вращающиеся ступени, скорость 24–162 шага/мин.', 'Aylanuvchi zinapoyalar, tezlik daqiqasiga 24–162 qadam.'),
+  p('stairs', 'Степпер S-20', 'Stepper S-20', 'Компактный степпер с независимым ходом педалей.', 'Pedallari mustaqil harakatlanadigan ixcham stepper.'),
+  p('dumbbells', 'Гантельный ряд 2–20 кг (10 пар)', 'Gantellar to\'plami 2–20 kg (10 juft)', 'Обрезиненные гантели, шаг 2 кг.', 'Rezina qoplamali gantellar, qadam 2 kg.'),
+  p('dumbbells', 'Гантельный ряд 22–40 кг (10 пар)', 'Gantellar to\'plami 22–40 kg (10 juft)', 'Обрезиненные гантели, шаг 2 кг.', 'Rezina qoplamali gantellar, qadam 2 kg.'),
+  p('dumbbells', 'Стойка для гантелей, 3 уровня', 'Gantel stoykasi, 3 qavatli', 'Вмещает до 15 пар гантелей.', '15 juftgacha gantel sig\'adi.'),
+  p('barbells', 'Олимпийский гриф 220 см, 20 кг', 'Olimpiya grifi 220 sm, 20 kg', '', ''),
+  p('barbells', 'Набор штанг 10–40 кг', 'Shtangalar to\'plami 10–40 kg', 'Фиксированные штанги с обрезиненными дисками, 7 шт.', 'Rezina diskli qotirilgan shtangalar, 7 dona.'),
+  p('plates', 'Диски бамперные (комплект 150 кг)', 'Bamper disklar (150 kg to\'plam)', '', ''),
+  p('plates', 'Диски обрезиненные 1,25–25 кг', 'Rezina qoplamali disklar 1,25–25 kg', '', ''),
+  p('benches', 'Скамья регулируемая', 'Sozlanadigan skameyka', 'Угол наклона спинки от −10° до 85°.', 'Suyanchiq burchagi −10° dan 85° gacha.'),
+  p('benches', 'Силовая рама', 'Kuch ramasi', 'Со страховочными упорами и турником.', 'Himoya tayanchlari va turnik bilan.'),
+  p('benches', 'Скамья для жима лёжа', 'Yotib siqish skameykasi', '', ''),
+  p('sel-upper', 'Жим от груди', 'Ko\'krakdan siqish', 'Грузоблок 100 кг.', 'Yuk bloki 100 kg.'),
+  p('sel-upper', 'Верхняя тяга', 'Yuqori tortish', 'Грузоблок 100 кг.', 'Yuk bloki 100 kg.'),
+  p('sel-upper', 'Кроссовер', 'Krossover', 'Два грузоблока по 90 кг.', 'Ikkita 90 kg lik yuk bloki.'),
+  p('sel-lower', 'Разгибание ног сидя', 'O\'tirib oyoqni yozish', 'Грузоблок 100 кг.', 'Yuk bloki 100 kg.'),
+  p('sel-lower', 'Сгибание ног лёжа', 'Yotib oyoqni bukish', 'Грузоблок 100 кг.', 'Yuk bloki 100 kg.'),
+  p('sel-lower', 'Ягодичный тренажёр', 'Dumba trenajyori', '', ''),
+  p('plate-loaded', 'Гакк-машина', 'Gakk-mashina', '', ''),
+  p('plate-loaded', 'Жим ногами 45°', 'Oyoq bilan siqish 45°', '', ''),
+  p('functional', 'Мультистанция для функционального тренинга', 'Funksional trening multistansiyasi', '', ''),
+  p('functional', 'Набор гирь 4–32 кг', 'Girlar to\'plami 4–32 kg', '', ''),
+  p('functional', 'Канат для кроссфита 15 м', 'Krossfit arqoni 15 m', '', ''),
+];
+
+module.exports = { folders, products };

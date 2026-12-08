@@ -1,0 +1,191 @@
+'use strict';
+// Loads the catalog (MoySklad or demo), normalises it and keeps it cached in memory.
+const config = require('./config');
+const moysklad = require('./moysklad');
+
+const OTHER_ID = '_other';
+
+/** "01. Кардио | Kardio" → { order: 1, ru: "Кардио", uz: "Kardio" } */
+function parseName(raw, uzOverride = '') {
+  let s = String(raw || '').trim();
+  let order = null;
+  const m = s.match(/^(\d{1,4})[.)]\s+/);
+  if (m) {
+    order = Number(m[1]);
+    s = s.slice(m[0].length);
+  }
+  const [ru, uz] = s.split(/\s+\|\s+/);
+  return { order, ru: ru.trim(), uz: (uzOverride || uz || ru).trim() };
+}
+
+function build(rawFolders, rawProducts) {
+  // 1. folders
+  const folders = new Map();
+  for (const f of rawFolders) {
+    const n = parseName(f.name);
+    folders.set(f.id, { id: f.id, parentId: f.parentId, order: n.order, name: { ru: n.ru, uz: n.uz }, raw: f.name });
+  }
+
+  // 2. optional root folder: only its descendants are shown
+  let allowed = null;
+  if (config.catalogRootFolder) {
+    const want = config.catalogRootFolder.toLowerCase();
+    const root = [...folders.values()].find(
+      (f) => f.raw.toLowerCase() === want || f.name.ru.toLowerCase() === want
+    );
+    if (!root) {
+      console.warn(`[catalog] CATALOG_ROOT_FOLDER "${config.catalogRootFolder}" not found, showing all folders`);
+    } else {
+      allowed = new Set();
+      const isDescendant = (f) => {
+        for (let p = f.parentId, guard = 0; p && guard < 50; p = folders.get(p)?.parentId, guard++) {
+          if (p === root.id) return true;
+        }
+        return false;
+      };
+      for (const f of folders.values()) if (isDescendant(f)) allowed.add(f.id);
+      for (const f of folders.values()) {
+        if (!allowed.has(f.id)) folders.delete(f.id);
+        else if (f.parentId === root.id) f.parentId = null;
+      }
+    }
+  }
+
+  // 3. products
+  const products = new Map();
+  for (const p of rawProducts) {
+    let folderId = p.folderId && folders.has(p.folderId) ? p.folderId : null;
+    if (!folderId) {
+      if (allowed) continue; // outside the catalog root
+      folderId = OTHER_ID;
+      if (!folders.has(OTHER_ID)) {
+        folders.set(OTHER_ID, { id: OTHER_ID, parentId: null, order: 9999, name: { ru: 'Другое', uz: 'Boshqa' } });
+      }
+    }
+    const n = parseName(p.name, p.nameUz);
+    products.set(p.id, {
+      id: p.id,
+      folderId,
+      name: { ru: n.ru, uz: n.uz },
+      desc: { ru: p.description.trim(), uz: (p.descriptionUz || p.description).trim() },
+      article: p.article,
+      images: p.images,
+      imagesExpanded: p.imagesExpanded,
+    });
+  }
+
+  // 4. counts, covers, prune empty folders
+  const children = new Map();
+  for (const f of folders.values()) {
+    const key = f.parentId && folders.has(f.parentId) ? f.parentId : null;
+    f.parentId = key;
+    if (!children.has(key)) children.set(key, []);
+    children.get(key).push(f);
+  }
+  const direct = new Map();
+  for (const p of products.values()) {
+    if (!direct.has(p.folderId)) direct.set(p.folderId, []);
+    direct.get(p.folderId).push(p);
+  }
+  const visit = (f, depth = 0) => {
+    const own = direct.get(f.id) || [];
+    let count = own.length;
+    let cover = own.find((p) => p.images || p.imagesExpanded === false)?.id || null;
+    for (const c of children.get(f.id) || []) {
+      if (depth > 50) break;
+      visit(c, depth + 1);
+      count += c.count;
+      cover = cover || c.cover;
+    }
+    f.count = count;
+    f.cover = cover;
+  };
+  for (const f of children.get(null) || []) visit(f);
+  for (const f of [...folders.values()]) if (!f.count) folders.delete(f.id);
+
+  const byOrderThenName = (a, b) =>
+    (a.order ?? 1e6) - (b.order ?? 1e6) || a.name.ru.localeCompare(b.name.ru, 'ru');
+
+  // folders in tree order: each category followed by its sub-categories
+  const treeOrder = [];
+  const walk = (parentId, depth = 0) => {
+    if (depth > 50) return;
+    for (const f of (children.get(parentId) || []).filter((x) => folders.has(x.id)).sort(byOrderThenName)) {
+      treeOrder.push(f);
+      walk(f.id, depth + 1);
+    }
+  };
+  walk(null);
+
+  return {
+    updatedAt: new Date().toISOString(),
+    folders: treeOrder,
+    products: [...products.values()].sort((a, b) => a.name.ru.localeCompare(b.name.ru, 'ru', { numeric: true })),
+    productById: products,
+    folderById: folders,
+  };
+}
+
+let current = null;
+let loading = null;
+
+async function load() {
+  if (loading) return loading;
+  loading = (async () => {
+    try {
+      if (!config.moyskladToken) {
+        const demo = require('./demo-catalog');
+        current = build(demo.folders, demo.products);
+        current.demo = true;
+      } else {
+        const t = Date.now();
+        const [f, p] = await Promise.all([moysklad.fetchFolders(), moysklad.fetchProducts()]);
+        current = build(f, p);
+        console.log(`[catalog] loaded ${current.products.length} products, ${current.folders.length} folders in ${Date.now() - t} ms`);
+      }
+    } catch (err) {
+      console.error('[catalog] load failed:', err.message);
+      if (!current) throw err; // keep serving the previous copy if we have one
+    } finally {
+      loading = null;
+    }
+    return current;
+  })();
+  return loading;
+}
+
+async function get() {
+  return current || load();
+}
+
+/** JSON sent to the mini-app (no internal fields). */
+function publicJson(cat) {
+  return {
+    updatedAt: cat.updatedAt,
+    demo: Boolean(cat.demo),
+    folders: cat.folders.map((f) => ({ id: f.id, parentId: f.parentId, name: f.name, count: f.count, cover: f.cover })),
+    products: cat.products.map((p) => ({
+      id: p.id,
+      folderId: p.folderId,
+      name: p.name,
+      desc: p.desc,
+      article: p.article,
+      img: Boolean(p.images) || p.imagesExpanded === false,
+    })),
+  };
+}
+
+/** "Кардио → Беговые дорожки" for a folder id */
+function folderPath(cat, folderId, lang) {
+  const parts = [];
+  for (let f = cat.folderById.get(folderId), g = 0; f && g < 50; f = cat.folderById.get(f.parentId), g++) {
+    parts.unshift(f.name[lang] || f.name.ru);
+  }
+  return parts.join(' → ');
+}
+
+function startAutoRefresh() {
+  setInterval(() => load().catch(() => {}), config.refreshMinutes * 60 * 1000).unref();
+}
+
+module.exports = { load, get, publicJson, folderPath, startAutoRefresh, parseName, build };
