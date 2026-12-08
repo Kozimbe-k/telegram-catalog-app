@@ -26,7 +26,7 @@ equipment-catalog-bot/
 │   ├── i18n.js          bot texts (RU / UZ)
 │   └── demo-catalog.js  sample products used when no MoySklad token is set
 ├── public/              the mini-app (index.html, app.js, styles.css)
-├── scripts/             build-pilot.js: one-file demo page
+├── scripts/             local.js: run on your computer · build-pilot.js: one-file demo page
 └── test/                npm test
 ```
 
@@ -88,47 +88,100 @@ within `CATALOG_REFRESH_MINUTES` (default 15), or immediately after a restart.
 
 ## 4. Run it
 
-Telegram only opens mini-apps over **HTTPS**, so the server needs a public address with
-a certificate, e.g. a small VPS behind Caddy or nginx, or Render / Railway / Fly.io.
+Telegram opens the mini-app on the client's phone, so it needs a public **HTTPS**
+address. Choose one:
+
+| | Your computer (pilot) | Railway (permanent) |
+|---|---|---|
+| Cost | free | paid plan, small monthly fee |
+| Works when | your computer is on and the window is open | always |
+| Address | new random `…trycloudflare.com` address every start | fixed `….up.railway.app` address (or your own domain) |
+| Good for | testing with your team and a few clients | real clients |
+
+**Run only one copy at a time.** The bot uses long polling, and two copies with the
+same token (for example your computer and Railway) conflict. Stop one before starting
+the other.
+
+### A. On your own computer (Windows)
+
+One-time setup:
+
+1. Install **Node.js 22**: https://nodejs.org (the LTS button), and **Git**:
+   https://git-scm.com/download/win
+2. Install **cloudflared**, which makes the public address. Open *Terminal* or *PowerShell*:
+   ```
+   winget install --id Cloudflare.cloudflared
+   ```
+   Then close the terminal and open a new one.
+3. Get the project:
+   ```
+   cd /d D:\Claude
+   git clone https://github.com/Kozimbe-k/telegram-catalog-app.git
+   cd telegram-catalog-app
+   copy .env.example .env
+   notepad .env
+   ```
+   In Notepad fill in `BOT_TOKEN`, `MOYSKLAD_TOKEN` and optionally `MANAGER_USERNAME`,
+   `CATALOG_ROOT_FOLDER`. Leave `WEBAPP_URL` as it is: it is filled in automatically.
+
+Every time you want the bot running:
+
+```
+cd /d D:\Claude\telegram-catalog-app
+npm run local
+```
+
+It prints `Mini-app address: https://….trycloudflare.com` and sets that address on the
+bot's menu button by itself. Send `/start` to your bot in Telegram. Keep the window open:
+closing it, or the computer going to sleep, stops the bot.
+
+The address changes on every start. Clients just tap the menu button or `/start` again.
+An old "Открыть каталог" button in the chat history stops working.
+
+To get updates later: `git pull` in the project folder, then `npm run local` again.
+
+### B. On Railway
+
+Railway builds the project straight from GitHub using the `Dockerfile`, so you don't
+need your computer for this.
+
+1. Sign in at https://railway.com with your GitHub account.
+2. **New Project → Deploy from GitHub repo →** `telegram-catalog-app`.
+3. Open the service → **Variables**, and add `BOT_TOKEN`, `MOYSKLAD_TOKEN`, and
+   optionally `MANAGER_USERNAME`, `COMPANY_NAME`, `CATALOG_ROOT_FOLDER`, `MOYSKLAD_SHOW_ATTR`.
+   Don't set `PORT`: Railway sets it.
+4. **Settings → Networking → Generate Domain**. Copy the address, e.g.
+   `https://telegram-catalog-app-production.up.railway.app`.
+5. Back in **Variables**, add `WEBAPP_URL` with that address. Railway redeploys.
+6. Optional, but recommended: right-click the service → **Attach Volume**, with mount path
+   `/data`. That keeps the list counter (№27…) and the photo cache across deploys.
+   Without it, numbering starts again from 1 after each deploy.
+7. Keep the service at **1 replica**.
+
+Send `/start` to the bot. Each push to the `main` branch on GitHub redeploys automatically.
+
+### C. Your own server (VPS)
 
 ```bash
 cp .env.example .env      # fill in BOT_TOKEN, WEBAPP_URL, MOYSKLAD_TOKEN, …
-npm start
-```
-
-or with Docker:
-
-```bash
 docker build -t equipment-catalog .
 docker run -d --restart=always --env-file .env -p 3000:3000 -v catalog-data:/data equipment-catalog
 ```
 
-On a VPS, Caddy gives you HTTPS with one line in its config:
+Put it behind Caddy for HTTPS (`catalog.yourcompany.uz { reverse_proxy localhost:3000 }`),
+and set `WEBAPP_URL=https://catalog.yourcompany.uz`.
+
+### Try it without Telegram
 
 ```
-catalog.yourcompany.uz {
-    reverse_proxy localhost:3000
-}
+npm start
 ```
 
-Set `WEBAPP_URL=https://catalog.yourcompany.uz`, restart, and send `/start` to your bot.
-
-**Run only one copy of the server**: the bot uses long polling, and two copies with the
-same token conflict.
-
-### Try it locally without Telegram
-
-```bash
-npm start            # with an empty .env: demo products, bot off
-open http://localhost:3000
-```
-
+Open http://localhost:3000. With an empty `.env` you see demo products, and the bot is off.
 In a browser, "Send" shows a preview of the message instead of sending it.
 
-### Pilot page (no server)
-
-`node scripts/build-pilot.js` builds `dist/pilot.html`: the mini-app with the demo
-products in one file, which you can open in any browser to show the idea.
+`npm run pilot` builds `dist/pilot.html`: the mini-app with demo products in one file,
+which you can open in any browser to show the idea.
 
 ## What the client receives
 

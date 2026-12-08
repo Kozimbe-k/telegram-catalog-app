@@ -4,9 +4,13 @@
   "description": "Telegram bot + mini-app: equipment catalog from MoySklad, clients build a list and receive it in chat",
   "main": "src/server.js",
   "type": "commonjs",
-  "engines": { "node": ">=20.12" },
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "start": "node src/server.js",
+    "local": "node scripts/local.js",
+    "pilot": "node scripts/build-pilot.js",
     "test": "node --test"
   },
   "license": "UNLICENSED",
