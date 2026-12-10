@@ -9,7 +9,7 @@ const telegram = require('./telegram');
 const { handleOrder } = require('./order');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-const IMG_DIR = path.join(config.dataDir, 'img');
+const IMG_DIR = config.imageCacheDir;
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -103,9 +103,14 @@ async function serveImage(res, productId, size) {
         const href = links?.[size];
         if (!href) return null;
         const img = await moysklad.downloadImage(href);
-        await fs.promises.mkdir(IMG_DIR, { recursive: true });
-        await fs.promises.writeFile(file, img.body);
-        await fs.promises.writeFile(file + '.json', JSON.stringify({ stamp, contentType: img.contentType }));
+        try {
+          await fs.promises.mkdir(IMG_DIR, { recursive: true });
+          await fs.promises.writeFile(file, img.body);
+          await fs.promises.writeFile(file + '.json', JSON.stringify({ stamp, contentType: img.contentType }));
+        } catch (err) {
+          // cache is optional: a full or read-only disk must not break the photo
+          console.warn('[img] could not cache', productId, err.message);
+        }
         return img;
       })().finally(() => imgInFlight.delete(key))
     );

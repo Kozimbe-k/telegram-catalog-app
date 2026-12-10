@@ -94,6 +94,7 @@ test('full flow against mocks', async (t) => {
       BOT_TOKEN: TOKEN, WEBAPP_URL: 'https://example.test', MANAGER_USERNAME: 'sales_mgr',
       TELEGRAM_API_URL: mockUrl, MOYSKLAD_TOKEN: 'MS', MOYSKLAD_API_URL: `${mockUrl}/ms`,
       CATALOG_ROOT_FOLDER: 'Каталог', MOYSKLAD_SHOW_ATTR: 'В боте',
+      IMAGE_CACHE_DIR: path.join(dataDir, 'img'),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -156,4 +157,35 @@ test('full flow against mocks', async (t) => {
   assert.match(msgs[1].text, /Uskunalar ro'yxati №2/);
   assert.match(msgs[1].text, /Yo'lakcha T-1 — <b>2 dona<\/b>/);
   console.log('\n----- RU message -----\n' + ru.text + '\n----- UZ message -----\n' + msgs[1].text);
+});
+
+test('full or read-only disk: photos and lists still work', async (t) => {
+  const mockServer = http.createServer(mock).listen(0);
+  await new Promise((r) => mockServer.once('listening', r));
+  mockUrl = `http://127.0.0.1:${mockServer.address().port}`;
+  // a regular file where folders are expected: every mkdir/write fails
+  const blocker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cat-')), 'not-a-dir');
+  fs.writeFileSync(blocker, 'x');
+  const port = 3990 + Math.floor(Math.random() * 9);
+  const app = spawn(process.execPath, ['src/server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: {
+      PATH: process.env.PATH, PORT: String(port), DATA_DIR: blocker, IMAGE_CACHE_DIR: path.join(blocker, 'img'),
+      BOT_TOKEN: TOKEN, WEBAPP_URL: 'https://example.test', TELEGRAM_API_URL: mockUrl,
+      MOYSKLAD_TOKEN: 'MS', MOYSKLAD_API_URL: `${mockUrl}/ms`,
+    },
+    stdio: 'ignore',
+  });
+  t.after(() => { app.kill(); mockServer.close(); mockServer.closeAllConnections(); });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const img = await fetch(`${base}/api/img/p1?s=lg`);
+  assert.strictEqual(img.status, 200);
+  const initData = sign({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id: 9, first_name: 'X' }) });
+  const r = await fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items: [{ id: 'p2', qty: 1 }] }) });
+  const out = await r.json();
+  assert.strictEqual(out.ok, true);
 });

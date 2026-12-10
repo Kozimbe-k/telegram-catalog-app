@@ -12,6 +12,8 @@ const env = (name, def = '') => (process.env[name] ?? def).trim();
 module.exports = {
   port: Number(env('PORT', '3000')),
   dataDir: path.resolve(env('DATA_DIR', './data')),
+  // Photo cache: temporary disk by default, so it never fills a small volume.
+  imageCacheDir: path.resolve(env('IMAGE_CACHE_DIR', path.join(require('node:os').tmpdir(), 'catalog-img'))),
 
   botToken: env('BOT_TOKEN'),
   webAppUrl: env('WEBAPP_URL').replace(/\/+$/, ''),

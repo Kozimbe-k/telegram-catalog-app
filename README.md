@@ -93,9 +93,9 @@ address. Choose one:
 
 | | Your computer (pilot) | Railway (permanent) |
 |---|---|---|
-| Cost | free | paid plan, small monthly fee |
+| Cost | free | free plan: $5 of usage a month included, the bot uses about $1 |
 | Works when | your computer is on and the window is open | always |
-| Address | new random `…trycloudflare.com` address every start | fixed `….up.railway.app` address (or your own domain) |
+| Address | new random `…trycloudflare.com` address every start | fixed `….up.railway.app` address (your own domain needs a paid plan) |
 | Good for | testing with your team and a few clients | real clients |
 
 **Run only one copy at a time.** The bot uses long polling, and two copies with the
@@ -145,7 +145,24 @@ To get updates later: `git pull` in the project folder, then `npm run local` aga
 Railway builds the project straight from GitHub using the `Dockerfile`, so you don't
 need your computer for this.
 
-1. Sign in at https://railway.com with your GitHub account.
+**The Free plan is enough** (checked against Railway's pricing on 2026-12-10):
+
+- It includes $5 of usage a month with no credit card. The bot needs about 50–100 MB of RAM
+  and almost no CPU, roughly **$1 a month**. Check the real figure on Railway's
+  **Usage** page after a few days.
+- Free services "sleep" after 5–10 minutes **without outgoing traffic**. This bot asks
+  Telegram for new messages every ~50 seconds, so it never sleeps and always answers.
+- If the $5 ever runs out, the bot stops until the next month (or until you upgrade).
+- One 0.5 GB volume is included. The bot keeps only the tiny list counter there, and
+  caches photos on the temporary disk.
+- Not on the Free plan: your own domain (the `….up.railway.app` address is fine for
+  Telegram) and choosing the region.
+
+Steps:
+
+1. Sign up at https://railway.com **with your GitHub account**. Accounts that Railway
+   can't verify get a "Limited Trial" with restricted outgoing network, and then the
+   bot can't reach Telegram or MoySklad.
 2. **New Project → Deploy from GitHub repo →** `telegram-catalog-app`.
 3. Open the service → **Variables**, and add `BOT_TOKEN`, `MOYSKLAD_TOKEN`, and
    optionally `MANAGER_USERNAME`, `COMPANY_NAME`, `CATALOG_ROOT_FOLDER`, `MOYSKLAD_SHOW_ATTR`.
@@ -153,12 +170,15 @@ need your computer for this.
 4. **Settings → Networking → Generate Domain**. Copy the address, e.g.
    `https://telegram-catalog-app-production.up.railway.app`.
 5. Back in **Variables**, add `WEBAPP_URL` with that address. Railway redeploys.
-6. Optional, but recommended: right-click the service → **Attach Volume**, with mount path
-   `/data`. That keeps the list counter (№27…) and the photo cache across deploys.
-   Without it, numbering starts again from 1 after each deploy.
+6. Right-click the service → **Attach Volume**, with mount path `/data`. That keeps the
+   list counter (№27…) across deploys. Without it, numbering restarts from 1 after each deploy.
 7. Keep the service at **1 replica**.
 
 Send `/start` to the bot. Each push to the `main` branch on GitHub redeploys automatically.
+
+**After 30 days:** new accounts start on a 30-day trial. When it ends, Railway stops the
+services. Open Railway's **Plans** page, choose **Free** (or Hobby), and redeploy the
+service. Put a reminder in your calendar.
 
 ### C. Your own server (VPS)
 

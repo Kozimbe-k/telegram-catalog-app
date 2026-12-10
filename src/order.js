@@ -22,8 +22,13 @@ function nextNumber() {
     /* first run */
   }
   state.lastNumber = (state.lastNumber || 0) + 1;
-  fs.mkdirSync(config.dataDir, { recursive: true });
-  fs.writeFileSync(file, JSON.stringify(state));
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(state));
+  } catch (err) {
+    // the list is still sent; only the numbering may repeat after a restart
+    console.warn('[order] could not save list counter:', err.message);
+  }
   return state.lastNumber;
 }
 
