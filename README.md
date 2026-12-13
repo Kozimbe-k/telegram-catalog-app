@@ -56,6 +56,27 @@ to products. Then either:
 
 Put it into `MOYSKLAD_TOKEN`. Without a token the app runs with demo products.
 
+## MoySklad orders (optional)
+
+Set `MOYSKLAD_ORDERS=on` and every list a client sends also becomes one
+**customer order** in MoySklad:
+
+- the exact products and quantities, with the product's first sale price
+  (prices are never shown to clients), no stock reserve, default status;
+- sales channel `MOYSKLAD_SALES_CHANNEL` (default `Telegram catalog`) and an order
+  comment that starts with `MOYSKLAD_ORDER_NOTE` (default `Из Telegram-каталога`),
+  the client's name, @username and Telegram ID, then the client's own comment;
+- the counterparty is found by the Telegram ID field (`MOYSKLAD_TELEGRAM_ID_ATTR`)
+  or created as "First Last (@username)" with the `telegram-catalog` tag;
+- the MoySklad order number becomes the list number the client sees, and the list
+  no longer asks the client to forward it to a manager.
+
+Before switching it on, in MoySklad: give the bot user rights to create customer
+orders and counterparties, create the sales channel, and create a text field
+`Telegram ID` on counterparties. If MoySklad is down, the client still gets the list
+with a temporary number and the order is retried every 2 minutes for about an hour
+(see `DATA_DIR/pending-orders.json`).
+
 ## 3. Prepare the catalog in MoySklad
 
 Nothing is required: by default every non-archived product is shown, grouped by its

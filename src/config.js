@@ -27,5 +27,15 @@ module.exports = {
   showAttr: env('MOYSKLAD_SHOW_ATTR'),
   uzNameAttr: env('MOYSKLAD_UZ_NAME_ATTR', 'Название UZ'),
   uzDescAttr: env('MOYSKLAD_UZ_DESC_ATTR', 'Описание UZ'),
+
+  // Customer orders in MoySklad (off unless MOYSKLAD_ORDERS=on)
+  ordersEnabled: /^(1|on|yes|true)$/i.test(env('MOYSKLAD_ORDERS')),
+  msOrganization: env('MOYSKLAD_ORGANIZATION'),
+  msSalesChannel: env('MOYSKLAD_SALES_CHANNEL', 'Telegram catalog'),
+  msTelegramIdAttr: env('MOYSKLAD_TELEGRAM_ID_ATTR'),
+  msCounterpartyTag: env('MOYSKLAD_COUNTERPARTY_TAG', 'telegram-catalog'),
+  msOrderNote: env('MOYSKLAD_ORDER_NOTE', 'Из Telegram-каталога'),
+  msRetrySeconds: Math.max(5, Number(env('MOYSKLAD_RETRY_SECONDS', '120')) || 120),
+
   refreshMinutes: Math.max(1, Number(env('CATALOG_REFRESH_MINUTES', '15')) || 15),
 };

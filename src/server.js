@@ -7,6 +7,7 @@ const catalog = require('./catalog');
 const moysklad = require('./moysklad');
 const telegram = require('./telegram');
 const { handleOrder } = require('./order');
+const orders = require('./orders');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const IMG_DIR = config.imageCacheDir;
@@ -153,5 +154,6 @@ server.listen(config.port, () => {
   if (!config.moyskladToken) console.warn('[catalog] MOYSKLAD_TOKEN is empty: using demo products');
   catalog.load().catch(() => {});
   catalog.startAutoRefresh();
+  orders.startRetryLoop();
   telegram.startPolling();
 });

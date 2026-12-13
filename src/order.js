@@ -5,6 +5,7 @@ const path = require('node:path');
 const config = require('./config');
 const catalog = require('./catalog');
 const telegram = require('./telegram');
+const orders = require('./orders');
 const { t } = require('./i18n');
 
 const MAX_LINES = 300;
@@ -94,8 +95,11 @@ function formatMessage({ items, lang, comment }, cat, number, user) {
     lines.push('');
     lines.push(`💬 <b>${esc(L.comment)}:</b> ${esc(comment)}`);
   }
-  lines.push('');
-  lines.push(esc(L.forward));
+  // With MoySklad orders on, the team already has the list: no need to forward it.
+  if (!config.ordersEnabled) {
+    lines.push('');
+    lines.push(esc(L.forward));
+  }
   return lines;
 }
 
@@ -127,7 +131,22 @@ async function handleOrder(body) {
   const user = telegram.verifyInitData(body.initData);
   if (!user) throw Object.assign(new Error('unauthorized'), { status: 401 });
 
-  const number = nextNumber();
+  let number;
+  let auto = false;
+  if (config.ordersEnabled) {
+    try {
+      number = (await orders.create(order, user)).name;
+      auto = true;
+    } catch (err) {
+      // MoySklad down or misconfigured: the client still gets the list, the order is retried later
+      number = nextNumber();
+      console.error(`[order] MoySklad order failed, list №${number} queued for retry:`, err.message);
+      orders.queue(order, user, number);
+      auto = true;
+    }
+  } else {
+    number = nextNumber();
+  }
   const parts = chunk(formatMessage(order, cat, number, user));
   const L = t[order.lang];
   for (let k = 0; k < parts.length; k++) {
@@ -137,13 +156,13 @@ async function handleOrder(body) {
       text: parts[k],
       parse_mode: 'HTML',
       link_preview_options: { is_disabled: true },
-      ...(last && config.managerUsername
+      ...(last && config.managerUsername && !config.ordersEnabled
         ? { reply_markup: { inline_keyboard: [[{ text: L.writeManager, url: `https://t.me/${config.managerUsername}` }]] } }
         : {}),
     });
   }
   console.log(`[order] list №${number} sent to ${user.id} (${order.items.length} lines)`);
-  return { ok: true, number };
+  return { ok: true, number, ...(auto ? { auto: true } : {}) };
 }
 
 module.exports = { handleOrder, formatMessage, validate, chunk };

@@ -69,6 +69,7 @@ function build(rawFolders, rawProducts) {
       name: { ru: n.ru, uz: n.uz },
       desc: { ru: p.description.trim(), uz: (p.descriptionUz || p.description).trim() },
       article: p.article,
+      price: p.price || 0, // internal: never sent to the mini-app
       images: p.images,
       imagesExpanded: p.imagesExpanded,
     });

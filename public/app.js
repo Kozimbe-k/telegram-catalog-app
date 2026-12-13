@@ -39,6 +39,7 @@
       nothingHint: 'Попробуйте другое название или артикул',
       emptyFolder: 'В этой категории пока нет товаров',
       sent: 'Готово! Список отправлен в чат с ботом. Перешлите его нашему менеджеру.',
+      sentAuto: 'Готово! Мы получили ваш список и подготовим коммерческое предложение. Копия — в чате с ботом.',
       error: 'Не удалось отправить. Проверьте интернет и попробуйте ещё раз.',
       expired: 'Сессия устарела. Закройте и снова откройте каталог.',
       loadError: 'Не удалось загрузить каталог',
@@ -72,6 +73,7 @@
       nothingHint: 'Boshqa nom yoki artikulni sinab ko\'ring',
       emptyFolder: 'Bu kategoriyada hozircha mahsulot yo\'q',
       sent: 'Tayyor! Ro\'yxat bot bilan chatga yuborildi. Uni menejerimizga yuboring.',
+      sentAuto: 'Tayyor! Ro\'yxatingizni qabul qildik va tijoriy taklif tayyorlaymiz. Nusxasi bot bilan chatda.',
       error: 'Yuborib bo\'lmadi. Internetni tekshiring va qayta urinib ko\'ring.',
       expired: 'Sessiya eskirgan. Katalogni yopib, qaytadan oching.',
       loadError: 'Katalogni yuklab bo\'lmadi',
@@ -433,7 +435,7 @@
         stack = [{ v: 'home' }, { v: 'preview', html: data.preview }];
         render();
       } else {
-        alertBox(t().sent, () => { inTg ? tg.close() : (stack = [{ v: 'home' }], render()); });
+        alertBox(data.auto ? t().sentAuto : t().sent, () => { inTg ? tg.close() : (stack = [{ v: 'home' }], render()); });
       }
     } catch (err) {
       toast(err.expired ? t().expired : t().error);

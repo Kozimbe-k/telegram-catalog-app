@@ -11,7 +11,9 @@ const t = {
       `Это каталог оборудования${company ? ' ' + company : ''}.\n\n` +
       `1. Откройте каталог кнопкой ниже.\n` +
       `2. Выберите оборудование и укажите количество.\n` +
-      `3. Бот пришлёт вам список — перешлите его нашему менеджеру, и мы подготовим коммерческое предложение.`,
+      (config.ordersEnabled
+        ? `3. Отправьте список — мы получим его и подготовим коммерческое предложение.`
+        : `3. Бот пришлёт вам список — перешлите его нашему менеджеру, и мы подготовим коммерческое предложение.`),
     open: '🏋️ Открыть каталог',
     menuButton: 'Каталог',
     listTitle: 'Список оборудования',
@@ -32,7 +34,9 @@ const t = {
       `Bu${company ? ' ' + company : ''} uskunalar katalogi.\n\n` +
       `1. Quyidagi tugma orqali katalogni oching.\n` +
       `2. Uskunalarni tanlang va sonini belgilang.\n` +
-      `3. Bot sizga ro'yxat yuboradi — uni menejerimizga yuboring, biz tijoriy taklif tayyorlaymiz.`,
+      (config.ordersEnabled
+        ? `3. Ro'yxatni yuboring — biz uni qabul qilib, tijoriy taklif tayyorlaymiz.`
+        : `3. Bot sizga ro'yxat yuboradi — uni menejerimizga yuboring, biz tijoriy taklif tayyorlaymiz.`),
     open: '🏋️ Katalogni ochish',
     menuButton: 'Katalog',
     listTitle: 'Uskunalar ro\'yxati',

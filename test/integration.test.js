@@ -23,6 +23,7 @@ const product = (id, name, folderId, extra = {}) => ({
   productFolder: { meta: { href: `https://x/entity/productfolder/${folderId}` } },
   images: { meta: { size: extra.img ? 1 : 0 }, rows: extra.img ? [{ meta: { downloadHref: `${mockUrl}/ms/download/${id}` }, miniature: { downloadHref: `${mockUrl}/ms/download/${id}?miniature=true` } }] : [] },
   attributes: extra.attrs || [],
+  salePrices: [{ value: extra.price ?? 150000000, priceType: { name: 'Цена продажи' } }],
 });
 
 function mock(req, res) {
@@ -50,6 +51,26 @@ function mock(req, res) {
         const off = Number(u.searchParams.get('offset'));
         return json(res, { rows: all.slice(off, off + Number(u.searchParams.get('limit'))) });
       }
+      if (u.pathname === '/ms/entity/organization') return json(res, { rows: [{ id: 'org1', name: 'Matrix' }] });
+      if (u.pathname === '/ms/entity/saleschannel') return json(res, { rows: [{ id: 'ch1', name: 'Telegram catalog' }] });
+      if (u.pathname === '/ms/entity/counterparty/metadata/attributes') return json(res, { rows: [{ id: 'att1', name: 'Telegram ID' }] });
+      if (u.pathname === '/ms/entity/counterparty' && req.method === 'GET') {
+        ms.lookups.push(u.searchParams.get('filter'));
+        return json(res, { rows: [] });
+      }
+      if (u.pathname === '/ms/entity/counterparty' && req.method === 'POST') {
+        const cp = { id: `cp${ms.counterparties.length + 1}`, ...JSON.parse(body) };
+        ms.counterparties.push(cp);
+        return json(res, cp);
+      }
+      if (u.pathname === '/ms/entity/customerorder' && req.method === 'POST') {
+        if (ms.down) { res.writeHead(503); return res.end('down'); }
+        const doc = JSON.parse(body);
+        const name = String(ms.orders.length + 41).padStart(5, '0');
+        const sum = doc.positions.reduce((a, p) => a + p.price * p.quantity, 0);
+        ms.orders.push({ ...doc, name });
+        return json(res, { id: `o${ms.orders.length}`, name, sum, meta: { uuidHref: `https://online.moysklad.ru/app/#customerorder/edit?id=o${ms.orders.length}` } });
+      }
       if (u.pathname.startsWith('/ms/download/')) {
         res.writeHead(302, { Location: `${mockUrl}/signed/img.png` });
         return res.end();
@@ -71,6 +92,7 @@ function mock(req, res) {
     res.writeHead(404); res.end();
   });
 }
+const ms = { orders: [], counterparties: [], lookups: [], down: false };
 const json = (res, o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
 
 function sign(fields) {
@@ -188,4 +210,84 @@ test('full or read-only disk: photos and lists still work', async (t) => {
   const r = await fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items: [{ id: 'p2', qty: 1 }] }) });
   const out = await r.json();
   assert.strictEqual(out.ok, true);
+});
+
+test('MoySklad orders: one order per list, marked as Telegram catalog, retried when MoySklad is down', async (t) => {
+  sent.length = 0;
+  const mockServer = http.createServer(mock).listen(0);
+  await new Promise((r) => mockServer.once('listening', r));
+  mockUrl = `http://127.0.0.1:${mockServer.address().port}`;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-'));
+  const port = 4000 + Math.floor(Math.random() * 90);
+  const app = spawn(process.execPath, ['src/server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: {
+      PATH: process.env.PATH, PORT: String(port), DATA_DIR: dataDir, IMAGE_CACHE_DIR: path.join(dataDir, 'img'),
+      BOT_TOKEN: TOKEN, WEBAPP_URL: 'https://example.test', MANAGER_USERNAME: 'sales_mgr',
+      TELEGRAM_API_URL: mockUrl, MOYSKLAD_TOKEN: 'MS', MOYSKLAD_API_URL: `${mockUrl}/ms`,
+      CATALOG_ROOT_FOLDER: 'Каталог', MOYSKLAD_SHOW_ATTR: 'В боте',
+      MOYSKLAD_ORDERS: 'on', MOYSKLAD_TELEGRAM_ID_ATTR: 'Telegram ID', MOYSKLAD_RETRY_SECONDS: '5',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  app.stdout.on('data', (d) => (log += d));
+  app.stderr.on('data', (d) => (log += d));
+  t.after(() => { app.kill(); mockServer.close(); mockServer.closeAllConnections(); });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+
+  // prices are never sent to the mini-app
+  const cat = await (await fetch(`${base}/api/catalog`)).json();
+  assert.ok(!JSON.stringify(cat).includes('150000000'));
+
+  const initData = sign({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id: 777, first_name: 'Ali', last_name: 'V', username: 'ali' }) });
+  const post = (items, comment) => fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items, lang: 'ru', comment }) }).then((r) => r.json());
+
+  // 1. first list: new counterparty + order; the order number is the list number
+  let out = await post([{ id: 'p1', qty: 2 }, { id: 'p2', qty: 3 }], 'Зал 300 м²');
+  assert.deepStrictEqual(out, { ok: true, number: '00041', auto: true }, log);
+  assert.strictEqual(ms.counterparties.length, 1);
+  const cp = ms.counterparties[0];
+  assert.strictEqual(cp.name, 'Ali V (@ali)');
+  assert.deepStrictEqual(cp.tags, ['telegram-catalog']);
+  assert.strictEqual(cp.attributes[0].value, '777');
+  assert.match(cp.attributes[0].meta.href, /counterparty\/metadata\/attributes\/att1$/);
+  assert.match(ms.lookups[0], /attributes\/att1=777$/);
+  const o = ms.orders[0];
+  assert.match(o.organization.meta.href, /organization\/org1$/);
+  assert.match(o.agent.meta.href, /counterparty\/cp1$/);
+  assert.match(o.salesChannel.meta.href, /saleschannel\/ch1$/);
+  assert.match(o.description, /^Из Telegram-каталога, Ali V \(@ali\), Telegram ID 777\nКомментарий клиента: Зал 300 м²$/);
+  assert.deepStrictEqual(o.positions.map((p) => [p.assortment.meta.href.split('/').pop(), p.quantity, p.price, p.reserve]),
+    [['p1', 2, 150000000, 0], ['p2', 3, 150000000, 0]]);
+  const msg = sent.find((m) => m.parse_mode === 'HTML');
+  assert.match(msg.text, /Список оборудования №00041/);
+  assert.doesNotMatch(msg.text, /Перешлите/);
+  assert.strictEqual(msg.reply_markup, undefined);
+
+  // 2. same client again: counterparty reused, no new one
+  out = await post([{ id: 'p2', qty: 1 }]);
+  assert.strictEqual(out.number, '00042');
+  assert.strictEqual(ms.counterparties.length, 1);
+  assert.match(ms.orders[1].agent.meta.href, /cp1$/);
+
+  // 3. MoySklad down: client still gets the list with a temporary number, the order is created later
+  ms.down = true;
+  out = await post([{ id: 'p1', qty: 1 }]);
+  assert.strictEqual(out.ok, true);
+  assert.strictEqual(out.auto, true);
+  assert.strictEqual(typeof out.number, 'number');
+  assert.strictEqual(ms.orders.length, 2);
+  ms.down = false;
+  const pendingFile = path.join(dataDir, 'pending-orders.json');
+  const pendingNow = () => JSON.parse(fs.readFileSync(pendingFile, 'utf8'));
+  assert.strictEqual(pendingNow().length, 1);
+  for (let i = 0; i < 100 && pendingNow().length; i++) await new Promise((r) => setTimeout(r, 100));
+  assert.deepStrictEqual(pendingNow(), [], log);
+  assert.strictEqual(ms.orders.length, 3, log);
+  assert.match(ms.orders[2].description, new RegExp(`список №${out.number},`));
 });
