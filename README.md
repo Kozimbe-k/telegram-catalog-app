@@ -84,6 +84,9 @@ Set `AMO_DOMAIN`, `AMO_TOKEN` and `AMO_STATUS_NEW` (see `.env.example`) and:
 - the bot asks every client for their phone with Telegram's own **Share phone**
   button, after `/start` and after each list, until they share it. Telegram never
   gives a bot the number without that tap. A contact of someone else is ignored;
+- in the mini-app, a client without a phone also gets Telegram's own phone popup
+  right after sending a list (Telegram 6.9 or newer). Sharing there sends the same
+  contact message to the bot, so it is handled exactly like the chat button;
 - every list becomes an amoCRM lead with its contact, the tag `Telegram catalog`,
   the MoySklad order total as the budget, and a note with the products, the
   client's comment and a link to the MoySklad order;

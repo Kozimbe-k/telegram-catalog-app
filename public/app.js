@@ -40,6 +40,7 @@
       emptyFolder: 'В этой категории пока нет товаров',
       sent: 'Готово! Список отправлен в чат с ботом. Перешлите его нашему менеджеру.',
       sentAuto: 'Готово! Мы получили ваш список и подготовим коммерческое предложение. Копия — в чате с ботом.',
+      phoneThanks: 'Спасибо! Наш специалист позвонит вам с 10:00 до 19:00.',
       error: 'Не удалось отправить. Проверьте интернет и попробуйте ещё раз.',
       expired: 'Сессия устарела. Закройте и снова откройте каталог.',
       loadError: 'Не удалось загрузить каталог',
@@ -75,6 +76,7 @@
       emptyFolder: 'Bu kategoriyada hozircha mahsulot yo\'q',
       sent: 'Tayyor! Ro\'yxat bot bilan chatga yuborildi. Uni menejerimizga yuboring.',
       sentAuto: 'Tayyor! Ro\'yxatingizni qabul qildik va tijoriy taklif tayyorlaymiz. Nusxasi bot bilan chatda.',
+      phoneThanks: 'Rahmat! Mutaxassisimiz sizga 10:00 dan 19:00 gacha qo\'ng\'iroq qiladi.',
       error: 'Yuborib bo\'lmadi. Internetni tekshiring va qayta urinib ko\'ring.',
       expired: 'Sessiya eskirgan. Katalogni yopib, qaytadan oching.',
       loadError: 'Katalogni yuklab bo\'lmadi',
@@ -467,7 +469,19 @@
         stack = [{ v: 'home' }, { v: 'preview', html: data.preview }];
         render();
       } else {
-        alertBox(data.auto ? t().sentAuto : t().sent, () => { inTg ? tg.close() : (stack = [{ v: 'home' }], render()); });
+        const done = () => { inTg ? tg.close() : (stack = [{ v: 'home' }], render()); };
+        // No phone yet: Telegram's own popup asks for it. The number reaches the bot as a
+        // contact message, the same way as the chat button, so the server needs nothing new.
+        const askPhone = data.hasPhone === false && inTg && typeof tg.requestContact === 'function' &&
+          tg.isVersionAtLeast && tg.isVersionAtLeast('6.9');
+        alertBox(data.auto ? t().sentAuto : t().sent, () => {
+          if (!askPhone) return done();
+          try {
+            tg.requestContact((shared) => (shared ? alertBox(t().phoneThanks, done) : done()));
+          } catch {
+            done();
+          }
+        });
       }
     } catch (err) {
       toast(err.expired ? t().expired : t().error);
