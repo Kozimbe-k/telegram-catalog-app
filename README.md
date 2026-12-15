@@ -111,6 +111,7 @@ product folder. These optional conventions make it look better:
 |---|---|
 | **Show only part of your goods** | Put the catalog under one folder, e.g. `Каталог`, and set `CATALOG_ROOT_FOLDER=Каталог`. Its sub-folders become the top categories. Spare parts and services outside that folder are not shown. |
 | **Show only chosen folders (no MoySklad changes)** | Set `CATALOG_FOLDERS=Кардио, Силовой тренажер`. Only these folders and their sub-folders appear, as top categories in this order. If a name exists twice, write its path: `Matrix equipment gym/Беговые дорожки`. The server log lists every folder with its product count. |
+| **Choose a category's photo** | Set `CATALOG_COVERS=Selectorized=XMH-002A`. That category tile (and a parent tile that borrows its photo) shows the photo of product XMH-002A, found by article, code or exact name. Several: `Selectorized=XMH-002A; Кардио=T50`. If a folder name exists twice, write its path: `INSIGHT/Selectorized`. Without it, a tile shows the first product in the folder that has a photo. |
 | **Hide single products** | Create a yes/no custom field on products, e.g. `В боте`, and set `MOYSKLAD_SHOW_ATTR=В боте`. Only ticked products appear. |
 | **Category order** | Start folder names with a number: `01. Кардио`, `02. Свободные веса`. The number is hidden. |
 | **Uzbek category names** | Write both names separated by ` \| `: `01. Кардио \| Kardio`. |

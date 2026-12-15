@@ -131,10 +131,12 @@ function build(rawFolders, rawProducts) {
     if (!direct.has(p.folderId)) direct.set(p.folderId, []);
     direct.get(p.folderId).push(p);
   }
+  const hasPhoto = (p) => Boolean(p && (p.images || p.imagesExpanded === false));
+  const forcedCover = chosenCovers(folders, products, hasPhoto);
   const visit = (f, depth = 0) => {
     const own = direct.get(f.id) || [];
     let count = own.length;
-    let cover = own.find((p) => p.images || p.imagesExpanded === false)?.id || null;
+    let cover = forcedCover.get(f.id) || own.find(hasPhoto)?.id || null;
     for (const c of children.get(f.id) || []) {
       if (depth > 50) break;
       visit(c, depth + 1);
@@ -172,6 +174,38 @@ function build(rawFolders, rawProducts) {
 
 let current = null;
 let loading = null;
+
+/**
+ * CATALOG_COVERS: "Selectorized=XMH-002A" makes that category tile show the
+ * photo of product XMH-002A (by article or code, or by its exact name).
+ * A folder may be written as its name or its path ("INSIGHT/Selectorized").
+ */
+function chosenCovers(folders, products, hasPhoto) {
+  const out = new Map();
+  if (!config.catalogCovers.length) return out;
+  const norm = (s) => String(s).trim().toLowerCase().replace(/\s*\/\s*/g, '/');
+  const pathOf = (f) => {
+    const parts = [];
+    for (let x = f, g = 0; x && g < 50; x = folders.get(x.parentId), g++) parts.unshift(x.name.ru);
+    return norm(parts.join('/'));
+  };
+  for (const { folder, product } of config.catalogCovers) {
+    const w = norm(folder);
+    const hits = [...folders.values()].filter((f) =>
+      w.includes('/') ? pathOf(f) === w || pathOf(f).endsWith('/' + w) : norm(f.raw ?? f.name.ru) === w || norm(f.name.ru) === w || norm(f.name.uz || '') === w
+    );
+    const want = norm(product);
+    const all = [...products.values()];
+    const prod = all.find((p) => norm(p.article || '') === want) || all.find((p) => norm(p.name.ru) === want || norm(p.name.uz) === want);
+    if (!hits.length) { console.warn(`[catalog] CATALOG_COVERS: folder "${folder}" not found`); continue; }
+    if (!prod) { console.warn(`[catalog] CATALOG_COVERS: product "${product}" not found in the catalog`); continue; }
+    if (!hasPhoto(prod)) { console.warn(`[catalog] CATALOG_COVERS: product "${product}" has no photo in MoySklad`); continue; }
+    if (hits.length > 1) console.warn(`[catalog] CATALOG_COVERS: "${folder}" matches ${hits.length} folders, all get this photo; write its path to pick one`);
+    for (const f of hits) out.set(f.id, prod.id);
+    console.log(`[catalog] cover of "${folder}" = ${product}`);
+  }
+  return out;
+}
 
 async function load() {
   if (loading) return loading;

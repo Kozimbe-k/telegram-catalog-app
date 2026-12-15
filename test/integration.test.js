@@ -45,7 +45,7 @@ function mock(req, res) {
       const imgs = u.pathname.match(/^\/ms\/entity\/product\/(\w+)\/images$/);
       if (imgs) {
         msCalls.images++;
-        return json(res, { meta: { size: 1 }, rows: [{ meta: { downloadHref: `${mockUrl}/ms/download/${imgs[1]}` }, miniature: { downloadHref: `${mockUrl}/ms/download/${imgs[1]}?miniature=true` } }] });
+        return json(res, { meta: { size: 1 }, rows: [{ meta: { downloadHref: `${mockUrl}/ms/download/${imgs[1]}` }, miniature: { downloadHref: `${mockUrl}/signed/img.png?miniature=true` } }] });
       }
       if (u.pathname === '/ms/entity/product') {
         assert.strictEqual(u.searchParams.get('expand'), null);
@@ -93,6 +93,7 @@ function mock(req, res) {
     if (u.pathname === '/signed/img.png') {
       // like signed storage: a second Authorization header is an error 400
       if (req.headers.authorization) { res.writeHead(400); return res.end('Only one auth mechanism allowed'); }
+      if (u.searchParams.get('miniature')) msCalls.miniature = (msCalls.miniature || 0) + 1;
       res.writeHead(200, { 'Content-Type': 'image/png' });
       return res.end(PNG);
     }
@@ -182,6 +183,7 @@ test('full flow against mocks', async (t) => {
   }
   assert.strictEqual((await fetch(`${base}/api/img/p2`)).status, 404);
   assert.strictEqual(msCalls.images, 1, 'photo links are looked up once, then cached');
+  assert.ok(msCalls.miniature >= 1, 'the small photo itself is served, not the full one');
 
   // catalog download: no descriptions, gzip, ETag → 304
   assert.strictEqual(p1.desc, undefined);
