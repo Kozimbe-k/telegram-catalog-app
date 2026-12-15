@@ -77,6 +77,25 @@ orders and counterparties, create the sales channel, and create a text field
 with a temporary number and the order is retried every 2 minutes for about an hour
 (see `DATA_DIR/pending-orders.json`).
 
+## amoCRM leads and the client's phone (optional)
+
+Set `AMO_DOMAIN`, `AMO_TOKEN` and `AMO_STATUS_NEW` (see `.env.example`) and:
+
+- the bot asks every client for their phone with Telegram's own **Share phone**
+  button, after `/start` and after each list, until they share it. Telegram never
+  gives a bot the number without that tap. A contact of someone else is ignored;
+- every list becomes an amoCRM lead with its contact, the tag `Telegram catalog`,
+  the MoySklad order total as the budget, and a note with the products, the
+  client's comment and a link to the MoySklad order;
+- with a phone, the lead goes to `AMO_STATUS_NEW`, the stage Charos calls. Without
+  one, it goes to `AMO_STATUS_NO_PHONE` and moves to `AMO_STATUS_NEW` as soon as the
+  client shares the number, which is also added to their amoCRM contact and
+  MoySklad counterparty;
+- if amoCRM is down, the lead is retried (see `DATA_DIR/pending-leads.json`).
+
+What the bot remembers about each client (phone, counterparty, amoCRM contact) is
+in `DATA_DIR/clients.json`, so keep `DATA_DIR` on a volume.
+
 ## 3. Prepare the catalog in MoySklad
 
 Nothing is required: by default every non-archived product is shown, grouped by its

@@ -3,6 +3,8 @@
 const crypto = require('node:crypto');
 const config = require('./config');
 const { t, pickLang } = require('./i18n');
+const store = require('./store');
+const amocrm = require('./amocrm');
 
 async function api(method, params = {}) {
   const res = await fetch(`${config.telegramApiUrl}/bot${config.botToken}/${method}`, {
@@ -52,9 +54,41 @@ function catalogKeyboard(lang) {
   return { inline_keyboard: [[{ text: t[lang].open, web_app: { url: config.webAppUrl } }]] };
 }
 
+// The phone is asked only when amoCRM leads are on, because Charos needs it to call.
+const askPhoneEnabled = () => amocrm.enabled();
+const hasPhone = (tgId) => Boolean(store.getClient(tgId).phone);
+
+/** A message with Telegram's own "Share phone" button (works in private chats only). */
+async function askPhone(chatId, lang) {
+  await api('sendMessage', {
+    chat_id: chatId,
+    text: t[lang].askPhone,
+    reply_markup: {
+      keyboard: [[{ text: t[lang].sharePhone, request_contact: true }]],
+      resize_keyboard: true,
+      one_time_keyboard: true,
+    },
+  });
+}
+
+let contactHandler = null;
+/** server.js wires this up, so this file needs nothing from orders or leads. */
+const onContact = (fn) => (contactHandler = fn);
+
 async function onMessage(msg) {
   if (!msg.chat || msg.chat.type !== 'private') return;
   const lang = pickLang(msg.from?.language_code);
+
+  if (msg.contact) {
+    // Only the client's own number counts: a forwarded contact of someone else is ignored.
+    if (msg.contact.user_id && msg.contact.user_id === msg.from?.id && contactHandler) {
+      await contactHandler(msg, lang);
+    } else if (askPhoneEnabled()) {
+      await askPhone(msg.chat.id, lang);
+    }
+    return;
+  }
+
   if (!config.webAppUrl) {
     await api('sendMessage', { chat_id: msg.chat.id, text: t[lang].noWebApp });
     return;
@@ -65,6 +99,7 @@ async function onMessage(msg) {
     text: t[lang].welcome(msg.from?.first_name || ''),
     reply_markup: catalogKeyboard(lang),
   });
+  if (askPhoneEnabled() && msg.from && !hasPhone(msg.from.id)) await askPhone(msg.chat.id, lang);
 }
 
 async function setup() {
@@ -110,4 +145,4 @@ async function startPolling() {
   }
 }
 
-module.exports = { api, verifyInitData, startPolling };
+module.exports = { api, verifyInitData, startPolling, askPhone, askPhoneEnabled, hasPhone, onContact };

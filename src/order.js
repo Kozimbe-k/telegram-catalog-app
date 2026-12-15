@@ -6,6 +6,7 @@ const config = require('./config');
 const catalog = require('./catalog');
 const telegram = require('./telegram');
 const orders = require('./orders');
+const leads = require('./leads');
 const { t } = require('./i18n');
 
 const MAX_LINES = 300;
@@ -133,9 +134,11 @@ async function handleOrder(body) {
 
   let number;
   let auto = false;
+  let msOrder = null;
   if (config.ordersEnabled) {
     try {
-      number = (await orders.create(order, user)).name;
+      msOrder = await orders.create(order, user);
+      number = msOrder.name;
       auto = true;
     } catch (err) {
       // MoySklad down or misconfigured: the client still gets the list, the order is retried later
@@ -162,7 +165,14 @@ async function handleOrder(body) {
     });
   }
   console.log(`[order] list №${number} sent to ${user.id} (${order.items.length} lines)`);
-  return { ok: true, number, ...(auto ? { auto: true } : {}) };
+
+  // amoCRM lead for Charos, and one more chance to share the phone
+  await leads.onList(order, user, number, msOrder);
+  const hasPhone = telegram.hasPhone(user.id);
+  if (telegram.askPhoneEnabled() && !hasPhone) {
+    await telegram.askPhone(user.id, order.lang).catch((e) => console.error('[order] phone ask failed:', e.message));
+  }
+  return { ok: true, number, ...(auto ? { auto: true } : {}), ...(telegram.askPhoneEnabled() ? { hasPhone } : {}) };
 }
 
 module.exports = { handleOrder, formatMessage, validate, chunk };

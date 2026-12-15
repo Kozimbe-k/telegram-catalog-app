@@ -25,6 +25,9 @@ const t = {
       ? `👉 Перешлите это сообщение нашему менеджеру @${config.managerUsername} — мы подготовим коммерческое предложение.`
       : '👉 Перешлите это сообщение нашему менеджеру — мы подготовим коммерческое предложение.',
     writeManager: '✉️ Написать менеджеру',
+    askPhone: '📞 Поделитесь номером телефона, чтобы наш специалист позвонил вам и помог с подбором оборудования.',
+    sharePhone: '📱 Поделиться номером',
+    thanksPhone: 'Спасибо! Наш специалист позвонит вам в рабочее время, с 10:00 до 19:00.',
     noWebApp: 'Каталог пока не настроен: укажите WEBAPP_URL на сервере.',
     commands: [{ command: 'start', description: 'Открыть каталог оборудования' }],
   },
@@ -48,6 +51,9 @@ const t = {
       ? `👉 Ushbu xabarni menejerimiz @${config.managerUsername} ga yuboring (forward) — biz tijoriy taklif tayyorlaymiz.`
       : '👉 Ushbu xabarni menejerimizga yuboring (forward) — biz tijoriy taklif tayyorlaymiz.',
     writeManager: '✉️ Menejerga yozish',
+    askPhone: '📞 Telefon raqamingizni yuboring, mutaxassisimiz sizga qo\'ng\'iroq qilib, uskunalarni tanlashda yordam beradi.',
+    sharePhone: '📱 Raqamni yuborish',
+    thanksPhone: 'Rahmat! Mutaxassisimiz ish vaqtida, 10:00 dan 19:00 gacha sizga qo\'ng\'iroq qiladi.',
     noWebApp: 'Katalog hali sozlanmagan: serverda WEBAPP_URL ni ko\'rsating.',
     commands: [{ command: 'start', description: 'Uskunalar katalogini ochish' }],
   },

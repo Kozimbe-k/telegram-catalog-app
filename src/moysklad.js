@@ -147,6 +147,15 @@ async function findCounterpartyByAttribute(attrId, value) {
   return (await msGet(api(`/entity/counterparty?${qs}`))).rows?.[0] || null;
 }
 
+async function findCounterpartyByPhone(phone) {
+  const qs = new URLSearchParams({ filter: `phone~${String(phone).replace(/\D/g, '').slice(-9)}`, limit: '1' });
+  return (await msGet(api(`/entity/counterparty?${qs}`))).rows?.[0] || null;
+}
+
+async function updateCounterparty(id, fields) {
+  return msRequest('PUT', api(`/entity/counterparty/${id}`), fields);
+}
+
 async function createCounterparty(fields) {
   return msRequest('POST', api('/entity/counterparty'), fields);
 }
@@ -163,5 +172,5 @@ module.exports = {
   fetchFolders, fetchProducts, fetchImageLinks, downloadImage,
   ref, attrRef, isUuid,
   findOrganization, findSalesChannel, findCounterpartyAttribute,
-  findCounterpartyByAttribute, createCounterparty, getCounterparty, createCustomerOrder,
+  findCounterpartyByAttribute, findCounterpartyByPhone, updateCounterparty, createCounterparty, getCounterparty, createCustomerOrder,
 };

@@ -71,6 +71,12 @@ function mock(req, res) {
         ms.orders.push({ ...doc, name });
         return json(res, { id: `o${ms.orders.length}`, name, sum, meta: { uuidHref: `https://online.moysklad.ru/app/#customerorder/edit?id=o${ms.orders.length}` } });
       }
+      const cpPut = u.pathname.match(/^\/ms\/entity\/counterparty\/([\w-]+)$/);
+      if (cpPut && req.method === 'GET') return json(res, ms.counterparties.find((c) => c.id === cpPut[1]) || {});
+      if (cpPut && req.method === 'PUT') {
+        ms.updates.push({ id: cpPut[1], ...JSON.parse(body) });
+        return json(res, { id: cpPut[1] });
+      }
       if (u.pathname.startsWith('/ms/download/')) {
         res.writeHead(302, { Location: `${mockUrl}/signed/img.png` });
         return res.end();
@@ -80,11 +86,26 @@ function mock(req, res) {
       res.writeHead(200, { 'Content-Type': 'image/png' });
       return res.end(PNG);
     }
+    if (u.pathname.startsWith('/amo/api/v4/')) {
+      assert.strictEqual(req.headers.authorization, 'Bearer AMO');
+      const call = { method: req.method, path: u.pathname.slice('/amo/api/v4'.length), body: body ? JSON.parse(body) : null };
+      if (amo.down && call.path === '/leads/complex') { res.writeHead(502); return res.end('down'); }
+      amo.calls.push(call);
+      if (call.path === '/leads/complex') {
+        const id = amo.nextLead++;
+        const c = call.body[0]._embedded.contacts[0];
+        return json(res, [{ id, contact_id: c.id || 900 + id }]);
+      }
+      return json(res, { ok: true });
+    }
     const m = u.pathname.match(/^\/bot([^/]+)\/(\w+)$/);
     if (m) {
       assert.strictEqual(m[1], TOKEN);
       const params = body ? JSON.parse(body) : {};
-      if (m[2] === 'getUpdates') return setTimeout(() => json(res, { ok: true, result: [] }), 200);
+      if (m[2] === 'getUpdates') {
+        if (updates.length) return json(res, { ok: true, result: updates.splice(0) });
+        return setTimeout(() => json(res, { ok: true, result: [] }), 200);
+      }
       if (m[2] === 'getMe') return json(res, { ok: true, result: { username: 'test_bot' } });
       if (m[2] === 'sendMessage') sent.push(params);
       return json(res, { ok: true, result: true });
@@ -92,7 +113,9 @@ function mock(req, res) {
     res.writeHead(404); res.end();
   });
 }
-const ms = { orders: [], counterparties: [], lookups: [], down: false };
+const ms = { orders: [], counterparties: [], lookups: [], updates: [], down: false };
+const amo = { calls: [], down: false, nextLead: 100 };
+const updates = [];
 const json = (res, o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
 
 function sign(fields) {
@@ -290,4 +313,104 @@ test('MoySklad orders: one order per list, marked as Telegram catalog, retried w
   assert.deepStrictEqual(pendingNow(), [], log);
   assert.strictEqual(ms.orders.length, 3, log);
   assert.match(ms.orders[2].description, new RegExp(`список №${out.number},`));
+});
+
+test('phone at /start, amoCRM lead for Charos, No phone stage until the client shares', async (t) => {
+  sent.length = 0;
+  const mockServer = http.createServer(mock).listen(0);
+  await new Promise((r) => mockServer.once('listening', r));
+  mockUrl = `http://127.0.0.1:${mockServer.address().port}`;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-'));
+  const port = 4100 + Math.floor(Math.random() * 90);
+  const app = spawn(process.execPath, ['src/server.js'], {
+    cwd: path.join(__dirname, '..'),
+    env: {
+      PATH: process.env.PATH, PORT: String(port), DATA_DIR: dataDir, IMAGE_CACHE_DIR: path.join(dataDir, 'img'),
+      BOT_TOKEN: TOKEN, WEBAPP_URL: 'https://example.test',
+      TELEGRAM_API_URL: mockUrl, MOYSKLAD_TOKEN: 'MS', MOYSKLAD_API_URL: `${mockUrl}/ms`,
+      CATALOG_ROOT_FOLDER: 'Каталог', MOYSKLAD_SHOW_ATTR: 'В боте',
+      MOYSKLAD_ORDERS: 'on', MOYSKLAD_RETRY_SECONDS: '5',
+      AMO_DOMAIN: `${mockUrl}/amo`, AMO_TOKEN: 'AMO', AMO_PIPELINE_ID: '7', AMO_STATUS_NEW: '1', AMO_STATUS_NO_PHONE: '2',
+      AMO_SOURCE_FIELD_ID: '55', AMO_TG_USERNAME_FIELD_ID: '66',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let log = '';
+  app.stdout.on('data', (d) => (log += d));
+  app.stderr.on('data', (d) => (log += d));
+  t.after(() => { app.kill(); mockServer.close(); mockServer.closeAllConnections(); });
+  const base = `http://127.0.0.1:${port}`;
+  for (let i = 0; i < 50; i++) {
+    try { if ((await fetch(`${base}/health`)).ok) break; } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const wait = async (fn, what) => {
+    for (let i = 0; i < 100 && !fn(); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.ok(fn(), `${what}\n${log}`);
+  };
+  let uid = 1;
+  const from = { id: 555, first_name: 'Dilnoza', username: 'dilnoza', language_code: 'uz' };
+  const say = (extra) => updates.push({ update_id: uid++, message: { message_id: uid, chat: { id: 555, type: 'private' }, from, ...extra } });
+  const asks = () => sent.filter((m) => m.reply_markup?.keyboard?.[0]?.[0]?.request_contact);
+
+  // 1. /start: welcome, then the Share phone button
+  say({ text: '/start' });
+  await wait(() => asks().length === 1, 'phone ask after /start');
+  assert.match(asks()[0].text, /Telefon raqamingizni/);
+  assert.strictEqual(asks()[0].reply_markup.one_time_keyboard, true);
+
+  // 2. a list without a phone: MoySklad order, lead in No phone, one more ask
+  const initData = sign({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify(from) });
+  const post = (items) => fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items, lang: 'uz', comment: 'Maktab zali' }) }).then((r) => r.json());
+  let out = await post([{ id: 'p1', qty: 2 }]);
+  assert.strictEqual(out.hasPhone, false, log);
+  let lead = amo.calls.find((c) => c.path === '/leads/complex').body[0];
+  assert.strictEqual(lead.status_id, 2);
+  assert.strictEqual(lead.pipeline_id, 7);
+  assert.strictEqual(lead.price, 3000000); // 2 × 150000000 tiyin = 3 000 000 so'm
+  assert.strictEqual(lead.name, `Telegram catalog, заказ №${out.number}`);
+  assert.deepStrictEqual(lead._embedded.tags, [{ name: 'Telegram catalog' }]);
+  assert.deepStrictEqual(lead.custom_fields_values, [{ field_id: 55, values: [{ value: 'Telegram catalog' }] }]);
+  assert.deepStrictEqual(lead._embedded.contacts[0], { first_name: 'Dilnoza', custom_fields_values: [{ field_id: 66, values: [{ value: '@dilnoza' }] }] });
+  const note = amo.calls.find((c) => c.path === '/leads/100/notes').body[0].params.text;
+  assert.match(note, /Дорожка <T-1> — 2 шт\. \(арт\. A-p1\)/);
+  assert.match(note, /Комментарий клиента: Maktab zali/);
+  assert.match(note, /Заказ в МойСклад: https:\/\/online\.moysklad\.ru/);
+  assert.strictEqual(asks().length, 2);
+
+  // 3. someone else's contact is ignored
+  say({ contact: { phone_number: '998901112233', user_id: 999, first_name: 'Other' } });
+  await wait(() => asks().length === 3, 'ask again after a foreign contact');
+  assert.ok(!amo.calls.some((c) => c.path === '/contacts'));
+
+  // 4. own contact: thanks, phone on the counterparty and contact, lead moved to New leads
+  say({ contact: { phone_number: '998901234567', user_id: 555, first_name: 'Dilnoza' } });
+  await wait(() => amo.calls.some((c) => c.method === 'PATCH' && c.path === '/leads'), 'lead moved');
+  assert.ok(sent.some((m) => m.reply_markup?.remove_keyboard && /Rahmat/.test(m.text)));
+  assert.deepStrictEqual(ms.updates.at(-1), { id: ms.orders.at(-1).agent.meta.href.split('/').pop(), phone: '+998901234567' });
+  assert.deepStrictEqual(amo.calls.find((c) => c.path === '/contacts').body,
+    [{ id: 1000, custom_fields_values: [{ field_code: 'PHONE', values: [{ value: '+998901234567', enum_code: 'WORK' }] }] }]);
+  assert.deepStrictEqual(amo.calls.find((c) => c.method === 'PATCH' && c.path === '/leads').body, [{ id: 100, status_id: 1, pipeline_id: 7 }]);
+
+  // 5. next list goes straight to New leads, on the same contact, with no phone ask
+  out = await post([{ id: 'p2', qty: 1 }]);
+  assert.strictEqual(out.hasPhone, true);
+  lead = amo.calls.filter((c) => c.path === '/leads/complex').at(-1).body[0];
+  assert.strictEqual(lead.status_id, 1);
+  assert.deepStrictEqual(lead._embedded.contacts, [{ id: 1000 }]);
+  const asksBefore = asks().length;
+
+  // 6. /start again: no phone ask
+  say({ text: '/start' });
+  await wait(() => sent.filter((m) => /Assalomu/.test(m.text || '')).length === 2, 'second welcome');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(asks().length, asksBefore);
+
+  // 7. amoCRM down: the list still goes out, the lead is created on retry
+  amo.down = true;
+  const leadsBefore = amo.calls.filter((c) => c.path === '/leads/complex').length;
+  out = await post([{ id: 'p1', qty: 1 }]);
+  assert.strictEqual(out.ok, true);
+  amo.down = false;
+  await wait(() => amo.calls.filter((c) => c.path === '/leads/complex').length === leadsBefore + 1, 'lead retried');
 });

@@ -37,5 +37,16 @@ module.exports = {
   msOrderNote: env('MOYSKLAD_ORDER_NOTE', 'Из Telegram-каталога'),
   msRetrySeconds: Math.max(5, Number(env('MOYSKLAD_RETRY_SECONDS', '120')) || 120),
 
+  // amoCRM leads for Charos (off unless AMO_DOMAIN, AMO_TOKEN and AMO_STATUS_NEW are set)
+  // e.g. yourcompany.amocrm.ru (https:// is added); a full http(s) address is used as is
+  amoDomain: env('AMO_DOMAIN').replace(/\/+$/, ''),
+  amoToken: env('AMO_TOKEN'),
+  amoPipelineId: env('AMO_PIPELINE_ID'),
+  amoStatusNew: env('AMO_STATUS_NEW'),
+  amoStatusNoPhone: env('AMO_STATUS_NO_PHONE'),
+  amoTag: env('AMO_TAG', 'Telegram catalog'),
+  amoSourceFieldId: env('AMO_SOURCE_FIELD_ID'),
+  amoTgUsernameFieldId: env('AMO_TG_USERNAME_FIELD_ID'),
+
   refreshMinutes: Math.max(1, Number(env('CATALOG_REFRESH_MINUTES', '15')) || 15),
 };
