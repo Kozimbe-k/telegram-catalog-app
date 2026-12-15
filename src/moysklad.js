@@ -95,6 +95,12 @@ async function fetchProducts() {
   // Without expand=images: pages of 1000 instead of 100. Photo links are
   // fetched per product, only when someone opens it (see fetchImageLinks).
   const rows = await listAll('/entity/product', {}, 1000);
+  if (config.showAttr) {
+    const withField = rows.filter((p) => (p.attributes || []).some((a) => a.name === config.showAttr)).length;
+    const ticked = rows.filter((p) => !p.archived && attrValue(p, config.showAttr) === true).length;
+    if (!withField) console.warn(`[catalog] no product has a field named "${config.showAttr}": check the name in MoySklad`);
+    console.log(`[catalog] "${config.showAttr}" ticked on ${ticked} of ${rows.length} products`);
+  }
   return rows
     .filter((p) => !p.archived)
     .filter((p) => !config.showAttr || attrValue(p, config.showAttr) === true)
