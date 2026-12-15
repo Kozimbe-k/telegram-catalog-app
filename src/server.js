@@ -2,6 +2,7 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const config = require('./config');
 const catalog = require('./catalog');
 const moysklad = require('./moysklad');
@@ -54,6 +55,45 @@ function readJson(req, limit = 64 * 1024) {
   });
 }
 
+const acceptsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+
+/** Sends text/JSON bytes, gzip-compressed when the client accepts it. */
+function sendBody(req, res, status, body, headers) {
+  if (acceptsGzip(req) && body.length > 1024) {
+    res.writeHead(status, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' });
+    return res.end(zlib.gzipSync(body));
+  }
+  res.writeHead(status, { ...headers, Vary: 'Accept-Encoding' });
+  res.end(body);
+}
+
+// The catalog JSON is built and compressed once per catalog version.
+const catalogCache = new WeakMap();
+function catalogPayload(cat) {
+  let c = catalogCache.get(cat);
+  if (!c) {
+    const json = Buffer.from(JSON.stringify(catalog.publicJson(cat)));
+    c = { json, gz: zlib.gzipSync(json), etag: `"${Buffer.from(cat.updatedAt).toString('base64url')}"` };
+    catalogCache.set(cat, c);
+  }
+  return c;
+}
+
+function serveCatalog(req, res, cat) {
+  const c = catalogPayload(cat);
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding' };
+  if (req.headers['if-none-match'] === c.etag) {
+    res.writeHead(304, headers);
+    return res.end();
+  }
+  if (acceptsGzip(req)) {
+    res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+    return res.end(c.gz);
+  }
+  res.writeHead(200, headers);
+  res.end(c.json);
+}
+
 function serveStatic(req, res, urlPath) {
   const rel = urlPath === '/' ? 'index.html' : decodeURIComponent(urlPath).replace(/^\/+/, '');
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
@@ -61,11 +101,13 @@ function serveStatic(req, res, urlPath) {
   fs.readFile(file, (err, data) => {
     if (err) return send(res, 404, 'not found');
     const ext = path.extname(file);
-    res.writeHead(200, {
+    const headers = {
       'Content-Type': MIME[ext] || 'application/octet-stream',
       // HTML always fresh so updates reach clients; assets are versioned via ?v=
       'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=3600',
-    });
+    };
+    if (['.html', '.js', '.css', '.svg'].includes(ext)) return sendBody(req, res, 200, data, headers);
+    res.writeHead(200, headers);
     res.end(data);
   });
 }
@@ -130,8 +172,15 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
 
     if (req.method === 'GET' && url.pathname === '/api/catalog') {
-      const cat = await catalog.get();
-      return send(res, 200, catalog.publicJson(cat), { 'Cache-Control': 'no-cache' });
+      return serveCatalog(req, res, await catalog.get());
+    }
+
+    const prod = url.pathname.match(/^\/api\/product\/([\w-]{1,64})$/);
+    if (req.method === 'GET' && prod) {
+      const p = (await catalog.get()).productById.get(prod[1]);
+      if (!p) return send(res, 404, { ok: false, error: 'not found' });
+      const body = Buffer.from(JSON.stringify({ id: p.id, desc: p.desc }));
+      return sendBody(req, res, 200, body, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=300' });
     }
 
     const img = url.pathname.match(/^\/api\/img\/([^/]+)$/);
@@ -154,7 +203,7 @@ const server = http.createServer(async (req, res) => {
 server.listen(config.port, () => {
   console.log(`[http] listening on :${config.port}`);
   if (!config.moyskladToken) console.warn('[catalog] MOYSKLAD_TOKEN is empty: using demo products');
-  catalog.load().catch(() => {});
+  catalog.get().catch(() => {});
   catalog.startAutoRefresh();
   orders.startRetryLoop();
   leads.startRetryLoop();

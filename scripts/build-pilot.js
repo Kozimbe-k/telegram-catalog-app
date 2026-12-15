@@ -10,7 +10,7 @@ const demo = require('../src/demo-catalog');
 const catalog = require('../src/catalog');
 const { t } = require('../src/i18n');
 
-const cat = catalog.publicJson(catalog.build(demo.folders, demo.products));
+const cat = catalog.publicJson(catalog.build(demo.folders, demo.products), { withDesc: true });
 cat.demo = true;
 const texts = {};
 for (const lang of ['ru', 'uz']) {
@@ -66,8 +66,8 @@ replaceOnce('<script src="https://telegram.org/js/telegram-web-app.js?59"></scri
 replaceOnce(', viewport-fit=cover', '');
 replaceOnce('<title>Каталог оборудования</title>',
   '<title>Каталог оборудования</title>\n  <meta name="claude:search" content="Pilot of a Telegram mini-app equipment catalog for gym equipment. Browse categories such as cardio, free weights and selectorised machines, add products with quantities, and see the list message the bot would send. Mobile shop-style catalog with Russian and Uzbek languages and sample products.">');
-replaceOnce('<link rel="stylesheet" href="styles.css?v=1">', `<style>\n${css}</style>`);
-replaceOnce('<script src="app.js?v=1"></script>', `<script>${shim}</script>\n  <script>\n${js}</script>`);
+replaceOnce('<link rel="stylesheet" href="styles.css?v=2">', `<style>\n${css}</style>`);
+replaceOnce('<script src="app.js?v=2"></script>', `<script>${shim}</script>\n  <script>\n${js}</script>`);
 
 fs.mkdirSync(path.join(root, 'dist'), { recursive: true });
 fs.writeFileSync(path.join(root, 'dist/pilot.html'), html);
