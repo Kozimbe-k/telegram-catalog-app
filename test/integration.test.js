@@ -91,6 +91,8 @@ function mock(req, res) {
       }
     }
     if (u.pathname === '/signed/img.png') {
+      // like signed storage: a second Authorization header is an error 400
+      if (req.headers.authorization) { res.writeHead(400); return res.end('Only one auth mechanism allowed'); }
       res.writeHead(200, { 'Content-Type': 'image/png' });
       return res.end(PNG);
     }

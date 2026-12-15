@@ -135,13 +135,29 @@ async function fetchImageLinks(productId) {
   return imageLinks({ images: data });
 }
 
-/** Downloads image bytes (MoySklad answers with a redirect to a signed URL). */
+/**
+ * Downloads image bytes. MoySklad answers with a redirect to a signed storage
+ * address. That address must be opened without our token: storage that is
+ * already signed rejects a second Authorization (error 400). So the redirect
+ * is followed by hand, with no MoySklad headers on the second request.
+ */
 async function downloadImage(href) {
-  const res = await fetch(href, { headers: headers(), redirect: 'follow' });
-  if (!res.ok) throw new Error(`MoySklad image ${res.status}`);
+  const res = await fetch(href, {
+    headers: { Authorization: `Bearer ${config.moyskladToken}`, 'Accept-Encoding': 'gzip' },
+    redirect: 'manual',
+  });
+  let img = res;
+  const location = res.headers.get('location');
+  if (res.status >= 300 && res.status < 400 && location) {
+    img = await fetch(new URL(location, href), { redirect: 'follow' });
+  }
+  if (!img.ok) {
+    const why = (await img.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
+    throw new Error(`MoySklad image ${img.status}${img === res ? '' : ' (storage)'}${why ? ': ' + why : ''}`);
+  }
   return {
-    contentType: res.headers.get('content-type') || 'image/jpeg',
-    body: Buffer.from(await res.arrayBuffer()),
+    contentType: img.headers.get('content-type') || 'image/jpeg',
+    body: Buffer.from(await img.arrayBuffer()),
   };
 }
 
