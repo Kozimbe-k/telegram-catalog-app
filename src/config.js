@@ -26,6 +26,10 @@ module.exports = {
   catalogRootFolder: env('CATALOG_ROOT_FOLDER'),
   // "Кардио, Силовой тренажер, Matrix equipment gym/Беговые дорожки"
   catalogFolders: env('CATALOG_FOLDERS').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
+  // "Selectorized=XMH-002A; Кардио=T50": the category tile shows that product's photo
+  catalogCovers: env('CATALOG_COVERS').split(/[;\n]/).map((s) => s.trim()).filter(Boolean)
+    .map((s) => { const i = s.lastIndexOf('='); return i > 0 ? { folder: s.slice(0, i).trim(), product: s.slice(i + 1).trim() } : null; })
+    .filter((c) => c && c.folder && c.product),
   showAttr: env('MOYSKLAD_SHOW_ATTR'),
   uzNameAttr: env('MOYSKLAD_UZ_NAME_ATTR', 'Название UZ'),
   uzDescAttr: env('MOYSKLAD_UZ_DESC_ATTR', 'Описание UZ'),

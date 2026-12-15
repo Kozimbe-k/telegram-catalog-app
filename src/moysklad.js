@@ -140,6 +140,7 @@ async function fetchImageLinks(productId) {
  * address. That address must be opened without our token: storage that is
  * already signed rejects a second Authorization (error 400). So the redirect
  * is followed by hand, with no MoySklad headers on the second request.
+ * A small photo's link may point straight at storage: on its 400 we ask again without the token.
  */
 async function downloadImage(href) {
   const res = await fetch(href, {
@@ -150,6 +151,10 @@ async function downloadImage(href) {
   const location = res.headers.get('location');
   if (res.status >= 300 && res.status < 400 && location) {
     img = await fetch(new URL(location, href), { redirect: 'follow' });
+  } else if (res.status === 400) {
+    // Small photos (miniature) link straight to storage, which rejects our token.
+    await res.arrayBuffer().catch(() => {});
+    img = await fetch(href, { redirect: 'follow' });
   }
   if (!img.ok) {
     const why = (await img.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 200);
