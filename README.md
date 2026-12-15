@@ -170,8 +170,9 @@ Steps:
 4. **Settings → Networking → Generate Domain**. Copy the address, e.g.
    `https://telegram-catalog-app-production.up.railway.app`.
 5. Back in **Variables**, add `WEBAPP_URL` with that address. Railway redeploys.
-6. Right-click the service → **Attach Volume**, with mount path `/data`. That keeps the
-   list counter (№27…) across deploys. Without it, numbering restarts from 1 after each deploy.
+6. Right-click the service → **Attach Volume**, with mount path `/data`, and add the variable
+   `RAILWAY_RUN_UID=0` (Railway mounts volumes as root). That keeps the list counter (№27…)
+   across deploys. Without it, numbering restarts from 1 after each deploy.
 7. Keep the service at **1 replica**.
 
 Send `/start` to the bot. Each push to the `main` branch on GitHub redeploys automatically.
