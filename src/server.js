@@ -147,7 +147,13 @@ async function serveImage(res, productId, size) {
         }
         const href = links?.[size];
         if (!href) return null;
-        const img = await moysklad.downloadImage(href);
+        // If the small picture fails, the full one still gives the client a photo.
+        const other = links[size === 'sm' ? 'lg' : 'sm'];
+        const img = await moysklad.downloadImage(href).catch((err) => {
+          if (!other || other === href) throw err;
+          console.warn(`[img] ${productId} ${size} failed (${err.message}), trying the other size`);
+          return moysklad.downloadImage(other);
+        });
         try {
           await fs.promises.mkdir(IMG_DIR, { recursive: true });
           await fs.promises.writeFile(file, img.body);
