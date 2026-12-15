@@ -238,15 +238,17 @@ function logFolderTree(rawFolders, rawProducts) {
   const own = new Map();
   for (const p of rawProducts) own.set(p.folderId, (own.get(p.folderId) || 0) + 1);
   const total = (id, d = 0) => (own.get(id) || 0) + (d > 50 ? 0 : (kids.get(id) || []).reduce((a, c) => a + total(c.id, d + 1), 0));
+  // one full path per line: log viewers may reorder lines with the same timestamp
   const lines = [];
-  const walk = (k, depth) => {
+  const walk = (k, prefix, depth) => {
     if (depth > 50) return;
     for (const f of (kids.get(k) || []).sort((a, b) => a.name.localeCompare(b.name, 'ru'))) {
-      lines.push(`${'  '.repeat(depth)}${f.name} (${total(f.id)})`);
-      walk(f.id, depth + 1);
+      const p = prefix ? `${prefix} / ${f.name}` : f.name;
+      lines.push(`  folder: ${p} (${total(f.id)})`);
+      walk(f.id, p, depth + 1);
     }
   };
-  walk('', 0);
+  walk('', '', 0);
   const text = lines.join('\n');
   if (text !== lastTreeLog) console.log(`[catalog] all MoySklad folders (${rawFolders.length}):\n${text}`);
   lastTreeLog = text;
