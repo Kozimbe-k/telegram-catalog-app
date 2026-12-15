@@ -1,5 +1,7 @@
 'use strict';
 // Loads the catalog (MoySklad or demo), normalises it and keeps it cached in memory.
+const fs = require('node:fs');
+const path = require('node:path');
 const config = require('./config');
 const moysklad = require('./moysklad');
 
@@ -48,6 +50,47 @@ function build(rawFolders, rawProducts) {
         if (!allowed.has(f.id)) folders.delete(f.id);
         else if (f.parentId === root.id) f.parentId = null;
       }
+    }
+  }
+
+  // 2b. optional folder list: only these folders and their sub-folders,
+  //     shown as top categories in the order of the list
+  if (config.catalogFolders.length) {
+    const norm = (s) => String(s).trim().toLowerCase().replace(/\s*\/\s*/g, '/');
+    const pathOf = new Map();
+    for (const f of folders.values()) {
+      const parts = [];
+      for (let x = f, g = 0; x && g < 50; x = folders.get(x.parentId), g++) parts.unshift(x.name.ru);
+      pathOf.set(f.id, norm(parts.join('/')));
+    }
+    const picked = new Map(); // folder id → position in the list
+    config.catalogFolders.forEach((want, i) => {
+      const w = norm(want);
+      const hits = [...folders.values()].filter((f) =>
+        w.includes('/') ? pathOf.get(f.id) === w || pathOf.get(f.id).endsWith('/' + w) : norm(f.raw) === w || norm(f.name.ru) === w
+      );
+      if (!hits.length) console.warn(`[catalog] CATALOG_FOLDERS: folder "${want}" not found`);
+      if (hits.length > 1) {
+        console.warn(`[catalog] CATALOG_FOLDERS: "${want}" matches ${hits.length} folders; write its path (e.g. "Parent/${want}") to pick one`);
+      }
+      for (const h of hits) if (!picked.has(h.id)) picked.set(h.id, i);
+    });
+    if (!picked.size) {
+      console.warn('[catalog] CATALOG_FOLDERS: none of the folders were found, showing all folders');
+    } else {
+      const underPicked = (f) => {
+        for (let p = f.parentId, g = 0; p && g < 50; p = folders.get(p)?.parentId, g++) if (picked.has(p)) return true;
+        return false;
+      };
+      const keep = new Set([...folders.values()].filter((f) => picked.has(f.id) || underPicked(f)).map((f) => f.id));
+      const tops = new Set([...picked.keys()].filter((id) => !underPicked(folders.get(id))));
+      for (const id of [...folders.keys()]) if (!keep.has(id)) folders.delete(id);
+      for (const id of tops) {
+        const f = folders.get(id);
+        f.parentId = null;
+        f.order = picked.get(id); // order of the list
+      }
+      allowed = keep;
     }
   }
 
@@ -143,6 +186,9 @@ async function load() {
         const [f, p] = await Promise.all([moysklad.fetchFolders(), moysklad.fetchProducts()]);
         current = build(f, p);
         console.log(`[catalog] loaded ${current.products.length} products, ${current.folders.length} folders in ${Date.now() - t} ms`);
+        logFolderTree(f, p);
+        logTopCategories(current);
+        saveSnapshot(f, p, current.updatedAt);
       }
     } catch (err) {
       console.error('[catalog] load failed:', err.message);
@@ -155,12 +201,83 @@ async function load() {
   return loading;
 }
 
-async function get() {
-  return current || load();
+// A copy of the last catalog on disk, so a restart serves at once
+// while the fresh copy loads from MoySklad in the background.
+const snapshotFile = () => path.join(config.dataDir, 'catalog-snapshot.json');
+
+function saveSnapshot(folders, products, savedAt) {
+  const file = snapshotFile();
+  const tmp = `${file}.tmp`;
+  fs.promises
+    .mkdir(config.dataDir, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, JSON.stringify({ savedAt, folders, products })))
+    .then(() => fs.promises.rename(tmp, file))
+    .catch((err) => console.warn('[catalog] could not save snapshot:', err.message));
 }
 
-/** JSON sent to the mini-app (no internal fields). */
-function publicJson(cat) {
+function readSnapshot() {
+  try {
+    const s = JSON.parse(fs.readFileSync(snapshotFile(), 'utf8'));
+    const cat = build(s.folders, s.products);
+    cat.updatedAt = s.savedAt || cat.updatedAt;
+    return cat;
+  } catch {
+    return null;
+  }
+}
+
+/** Logs every MoySklad folder with its product count, to choose CATALOG_FOLDERS. */
+let lastTreeLog = '';
+function logFolderTree(rawFolders, rawProducts) {
+  const kids = new Map();
+  const byId = new Map(rawFolders.map((f) => [f.id, f]));
+  for (const f of rawFolders) {
+    const k = f.parentId && byId.has(f.parentId) ? f.parentId : '';
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(f);
+  }
+  const own = new Map();
+  for (const p of rawProducts) own.set(p.folderId, (own.get(p.folderId) || 0) + 1);
+  const total = (id, d = 0) => (own.get(id) || 0) + (d > 50 ? 0 : (kids.get(id) || []).reduce((a, c) => a + total(c.id, d + 1), 0));
+  // one full path per line: log viewers may reorder lines with the same timestamp
+  const lines = [];
+  const walk = (k, prefix, depth) => {
+    if (depth > 50) return;
+    for (const f of (kids.get(k) || []).sort((a, b) => a.name.localeCompare(b.name, 'ru'))) {
+      const p = prefix ? `${prefix} / ${f.name}` : f.name;
+      lines.push(`  folder: ${p} (${total(f.id)})`);
+      walk(f.id, p, depth + 1);
+    }
+  };
+  walk('', '', 0);
+  const text = lines.join('\n');
+  if (text !== lastTreeLog) console.log(`[catalog] all MoySklad folders (${rawFolders.length}):\n${text}`);
+  lastTreeLog = text;
+}
+
+let lastTopLog = '';
+function logTopCategories(cat) {
+  const top = cat.folders.filter((f) => !f.parentId).map((f) => `${f.name.ru} (${f.count})`).join(', ');
+  if (top !== lastTopLog) console.log(`[catalog] top categories: ${top}`);
+  lastTopLog = top;
+}
+
+async function get() {
+  if (current) return current;
+  if (config.moyskladToken) {
+    const snap = readSnapshot();
+    if (snap) {
+      current = snap;
+      console.log(`[catalog] serving saved copy from ${snap.updatedAt} (${snap.products.length} products), refreshing`);
+      load().catch(() => {});
+      return current;
+    }
+  }
+  return load();
+}
+
+/** JSON sent to the mini-app (no internal fields). Descriptions only with withDesc. */
+function publicJson(cat, { withDesc = false } = {}) {
   return {
     updatedAt: cat.updatedAt,
     demo: Boolean(cat.demo),
@@ -169,7 +286,7 @@ function publicJson(cat) {
       id: p.id,
       folderId: p.folderId,
       name: p.name,
-      desc: p.desc,
+      ...(withDesc ? { desc: p.desc } : { d: p.desc.ru || p.desc.uz ? 1 : 0 }),
       article: p.article,
       img: Boolean(p.images) || p.imagesExpanded === false,
     })),
@@ -189,4 +306,4 @@ function startAutoRefresh() {
   setInterval(() => load().catch(() => {}), config.refreshMinutes * 60 * 1000).unref();
 }
 
-module.exports = { load, get, publicJson, folderPath, startAutoRefresh, parseName, build };
+module.exports = { load, get, publicJson, folderPath, startAutoRefresh, parseName, build, logTopCategories };

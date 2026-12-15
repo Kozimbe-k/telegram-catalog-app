@@ -85,6 +85,7 @@ product folder. These optional conventions make it look better:
 | What | How in MoySklad |
 |---|---|
 | **Show only part of your goods** | Put the catalog under one folder, e.g. `Каталог`, and set `CATALOG_ROOT_FOLDER=Каталог`. Its sub-folders become the top categories. Spare parts and services outside that folder are not shown. |
+| **Show only chosen folders (no MoySklad changes)** | Set `CATALOG_FOLDERS=Кардио, Силовой тренажер`. Only these folders and their sub-folders appear, as top categories in this order. If a name exists twice, write its path: `Matrix equipment gym/Беговые дорожки`. The server log lists every folder with its product count. |
 | **Hide single products** | Create a yes/no custom field on products, e.g. `В боте`, and set `MOYSKLAD_SHOW_ATTR=В боте`. Only ticked products appear. |
 | **Category order** | Start folder names with a number: `01. Кардио`, `02. Свободные веса`. The number is hidden. |
 | **Uzbek category names** | Write both names separated by ` \| `: `01. Кардио \| Kardio`. |
@@ -191,11 +192,16 @@ Steps:
 4. **Settings → Networking → Generate Domain**. Copy the address, e.g.
    `https://telegram-catalog-app-production.up.railway.app`.
 5. Back in **Variables**, add `WEBAPP_URL` with that address. Railway redeploys.
-6. Right-click the service → **Attach Volume**, with mount path `/data`. That keeps the
-   list counter (№27…) across deploys. Without it, numbering restarts from 1 after each deploy.
+6. Right-click the service → **Attach Volume**, with mount path `/data`, and add the variable
+   `RAILWAY_RUN_UID=0` (Railway mounts volumes as root). That keeps the list counter (№27…)
+   across deploys. Without it, numbering restarts from 1 after each deploy.
 7. Keep the service at **1 replica**.
 
 Send `/start` to the bot. Each push to the `main` branch on GitHub redeploys automatically.
+
+`railway.json` holds the build and run settings (Dockerfile build, `/health` check,
+restart on crash, no overlap between old and new deploy so two bots never poll at once).
+Changes to `README.md` or `test/` don't trigger a redeploy.
 
 **After 30 days:** new accounts start on a 30-day trial. When it ends, Railway stops the
 services. Open Railway's **Plans** page, choose **Free** (or Hobby), and redeploy the

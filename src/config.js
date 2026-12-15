@@ -24,6 +24,8 @@ module.exports = {
   moyskladToken: env('MOYSKLAD_TOKEN'),
   moyskladApiUrl: env('MOYSKLAD_API_URL', 'https://api.moysklad.ru/api/remap/1.2').replace(/\/+$/, ''),
   catalogRootFolder: env('CATALOG_ROOT_FOLDER'),
+  // "Кардио, Силовой тренажер, Matrix equipment gym/Беговые дорожки"
+  catalogFolders: env('CATALOG_FOLDERS').split(/[,;\n]/).map((s) => s.trim()).filter(Boolean),
   showAttr: env('MOYSKLAD_SHOW_ATTR'),
   uzNameAttr: env('MOYSKLAD_UZ_NAME_ATTR', 'Название UZ'),
   uzDescAttr: env('MOYSKLAD_UZ_DESC_ATTR', 'Описание UZ'),
