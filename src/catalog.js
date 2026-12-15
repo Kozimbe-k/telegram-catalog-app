@@ -53,6 +53,47 @@ function build(rawFolders, rawProducts) {
     }
   }
 
+  // 2b. optional folder list: only these folders and their sub-folders,
+  //     shown as top categories in the order of the list
+  if (config.catalogFolders.length) {
+    const norm = (s) => String(s).trim().toLowerCase().replace(/\s*\/\s*/g, '/');
+    const pathOf = new Map();
+    for (const f of folders.values()) {
+      const parts = [];
+      for (let x = f, g = 0; x && g < 50; x = folders.get(x.parentId), g++) parts.unshift(x.name.ru);
+      pathOf.set(f.id, norm(parts.join('/')));
+    }
+    const picked = new Map(); // folder id → position in the list
+    config.catalogFolders.forEach((want, i) => {
+      const w = norm(want);
+      const hits = [...folders.values()].filter((f) =>
+        w.includes('/') ? pathOf.get(f.id) === w || pathOf.get(f.id).endsWith('/' + w) : norm(f.raw) === w || norm(f.name.ru) === w
+      );
+      if (!hits.length) console.warn(`[catalog] CATALOG_FOLDERS: folder "${want}" not found`);
+      if (hits.length > 1) {
+        console.warn(`[catalog] CATALOG_FOLDERS: "${want}" matches ${hits.length} folders; write its path (e.g. "Parent/${want}") to pick one`);
+      }
+      for (const h of hits) if (!picked.has(h.id)) picked.set(h.id, i);
+    });
+    if (!picked.size) {
+      console.warn('[catalog] CATALOG_FOLDERS: none of the folders were found, showing all folders');
+    } else {
+      const underPicked = (f) => {
+        for (let p = f.parentId, g = 0; p && g < 50; p = folders.get(p)?.parentId, g++) if (picked.has(p)) return true;
+        return false;
+      };
+      const keep = new Set([...folders.values()].filter((f) => picked.has(f.id) || underPicked(f)).map((f) => f.id));
+      const tops = new Set([...picked.keys()].filter((id) => !underPicked(folders.get(id))));
+      for (const id of [...folders.keys()]) if (!keep.has(id)) folders.delete(id);
+      for (const id of tops) {
+        const f = folders.get(id);
+        f.parentId = null;
+        f.order = picked.get(id); // order of the list
+      }
+      allowed = keep;
+    }
+  }
+
   // 3. products
   const products = new Map();
   for (const p of rawProducts) {
@@ -144,6 +185,7 @@ async function load() {
         const [f, p] = await Promise.all([moysklad.fetchFolders(), moysklad.fetchProducts()]);
         current = build(f, p);
         console.log(`[catalog] loaded ${current.products.length} products, ${current.folders.length} folders in ${Date.now() - t} ms`);
+        logFolderTree(f, p);
         logTopCategories(current);
         saveSnapshot(f, p, current.updatedAt);
       }
@@ -181,6 +223,33 @@ function readSnapshot() {
   } catch {
     return null;
   }
+}
+
+/** Logs every MoySklad folder with its product count, to choose CATALOG_FOLDERS. */
+let lastTreeLog = '';
+function logFolderTree(rawFolders, rawProducts) {
+  const kids = new Map();
+  const byId = new Map(rawFolders.map((f) => [f.id, f]));
+  for (const f of rawFolders) {
+    const k = f.parentId && byId.has(f.parentId) ? f.parentId : '';
+    if (!kids.has(k)) kids.set(k, []);
+    kids.get(k).push(f);
+  }
+  const own = new Map();
+  for (const p of rawProducts) own.set(p.folderId, (own.get(p.folderId) || 0) + 1);
+  const total = (id, d = 0) => (own.get(id) || 0) + (d > 50 ? 0 : (kids.get(id) || []).reduce((a, c) => a + total(c.id, d + 1), 0));
+  const lines = [];
+  const walk = (k, depth) => {
+    if (depth > 50) return;
+    for (const f of (kids.get(k) || []).sort((a, b) => a.name.localeCompare(b.name, 'ru'))) {
+      lines.push(`${'  '.repeat(depth)}${f.name} (${total(f.id)})`);
+      walk(f.id, depth + 1);
+    }
+  };
+  walk('', 0);
+  const text = lines.join('\n');
+  if (text !== lastTreeLog) console.log(`[catalog] all MoySklad folders (${rawFolders.length}):\n${text}`);
+  lastTreeLog = text;
 }
 
 let lastTopLog = '';
