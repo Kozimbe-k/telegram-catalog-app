@@ -374,11 +374,15 @@ test('phone at /start, amoCRM lead for Charos, No phone stage until the client s
   const say = (extra) => updates.push({ update_id: uid++, message: { message_id: uid, chat: { id: 555, type: 'private' }, from, ...extra } });
   const asks = () => sent.filter((m) => m.reply_markup?.keyboard?.[0]?.[0]?.request_contact);
 
-  // 1. /start: welcome, then the Share phone button
+  const welcomes = () => sent.filter((m) => /Assalomu/.test(m.text || ''));
+
+  // 1. /start: only the Share phone button, no greeting yet
   say({ text: '/start' });
   await wait(() => asks().length === 1, 'phone ask after /start');
   assert.match(asks()[0].text, /Telefon raqamingizni/);
   assert.strictEqual(asks()[0].reply_markup.one_time_keyboard, true);
+  await new Promise((r) => setTimeout(r, 300));
+  assert.strictEqual(welcomes().length, 0, 'no greeting before the phone');
 
   // 2. a list without a phone: MoySklad order, lead in No phone, one more ask
   const initData = sign({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify(from) });
@@ -408,6 +412,10 @@ test('phone at /start, amoCRM lead for Charos, No phone stage until the client s
   say({ contact: { phone_number: '998901234567', user_id: 555, first_name: 'Dilnoza' } });
   await wait(() => amo.calls.some((c) => c.method === 'PATCH' && c.path === '/leads'), 'lead moved');
   assert.ok(sent.some((m) => m.reply_markup?.remove_keyboard && /Rahmat/.test(m.text)));
+  // then the greeting with the catalog button
+  await wait(() => welcomes().length === 1, 'greeting after the phone');
+  assert.ok(welcomes()[0].reply_markup.inline_keyboard[0][0].web_app);
+  assert.ok(sent.indexOf(welcomes()[0]) > sent.findIndex((m) => /Rahmat/.test(m.text || '')));
   assert.deepStrictEqual(ms.updates.at(-1), { id: ms.orders.at(-1).agent.meta.href.split('/').pop(), phone: '+998901234567' });
   assert.deepStrictEqual(amo.calls.find((c) => c.path === '/contacts').body,
     [{ id: 1000, custom_fields_values: [{ field_code: 'PHONE', values: [{ value: '+998901234567', enum_code: 'WORK' }] }] }]);
@@ -423,7 +431,7 @@ test('phone at /start, amoCRM lead for Charos, No phone stage until the client s
 
   // 6. /start again: no phone ask
   say({ text: '/start' });
-  await wait(() => sent.filter((m) => /Assalomu/.test(m.text || '')).length === 2, 'second welcome');
+  await wait(() => welcomes().length === 2, 'second welcome');
   await new Promise((r) => setTimeout(r, 300));
   assert.strictEqual(asks().length, asksBefore);
 

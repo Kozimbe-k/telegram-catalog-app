@@ -1,5 +1,5 @@
 'use strict';
-// The client tapped "Share phone": remember the number, thank them, update MoySklad and amoCRM.
+// The client tapped "Share phone": remember the number, thank them, show the catalog, update MoySklad and amoCRM.
 const store = require('./store');
 const telegram = require('./telegram');
 const orders = require('./orders');
@@ -22,6 +22,8 @@ async function handle(msg, lang) {
     text: t[lang].thanksPhone,
     reply_markup: { remove_keyboard: true },
   });
+  // Phone first, then the greeting and the catalog button.
+  await telegram.sendWelcome(msg.chat.id, lang, msg.from.first_name);
   if (had === phone) return;
   console.log(`[contacts] Telegram ${tgId} shared a phone`);
   await orders.savePhone(tgId, phone);
