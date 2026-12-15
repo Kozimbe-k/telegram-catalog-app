@@ -11,6 +11,8 @@ const crypto = require('node:crypto');
 
 const TOKEN = '123:TEST';
 const sent = [];
+const msCalls = { images: 0 };
+let msDown = false;
 const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
 
 const folder = (id, name, parent) => ({
@@ -21,7 +23,7 @@ let mockUrl;
 const product = (id, name, folderId, extra = {}) => ({
   id, name, article: `A-${id}`, archived: false, description: 'Описание',
   productFolder: { meta: { href: `https://x/entity/productfolder/${folderId}` } },
-  images: { meta: { size: extra.img ? 1 : 0 }, rows: extra.img ? [{ meta: { downloadHref: `${mockUrl}/ms/download/${id}` }, miniature: { downloadHref: `${mockUrl}/ms/download/${id}?miniature=true` } }] : [] },
+  images: { meta: { size: extra.img ? 1 : 0 } }, // like MoySklad without expand
   attributes: extra.attrs || [],
 });
 
@@ -39,8 +41,14 @@ function mock(req, res) {
           folder('f', '02. Свободные веса | Erkin og\'irliklar', 'root'), folder('e', 'Пустая', 'root'),
         ] });
       }
+      const imgs = u.pathname.match(/^\/ms\/entity\/product\/(\w+)\/images$/);
+      if (imgs) {
+        msCalls.images++;
+        return json(res, { meta: { size: 1 }, rows: [{ meta: { downloadHref: `${mockUrl}/ms/download/${imgs[1]}` }, miniature: { downloadHref: `${mockUrl}/ms/download/${imgs[1]}?miniature=true` } }] });
+      }
       if (u.pathname === '/ms/entity/product') {
-        assert.strictEqual(u.searchParams.get('expand'), 'images');
+        assert.strictEqual(u.searchParams.get('expand'), null);
+        if (msDown) { res.writeHead(503); return res.end('down'); }
         const all = [
           product('p1', 'Дорожка <T-1>', 't', { img: true, attrs: [{ name: 'Название UZ', value: 'Yo\'lakcha T-1' }, { name: 'В боте', value: true }] }),
           product('p2', 'Гантели', 'f', { attrs: [{ name: 'В боте', value: true }] }),
@@ -48,7 +56,7 @@ function mock(req, res) {
           product('p4', 'Ремень', 'svc', { attrs: [{ name: 'В боте', value: true }] }),
         ];
         const off = Number(u.searchParams.get('offset'));
-        return json(res, { rows: all.slice(off, off + Number(u.searchParams.get('limit'))) });
+        return json(res, { meta: { size: all.length }, rows: all.slice(off, off + Number(u.searchParams.get('limit'))) });
       }
       if (u.pathname.startsWith('/ms/download/')) {
         res.writeHead(302, { Location: `${mockUrl}/signed/img.png` });
@@ -126,6 +134,19 @@ test('full flow against mocks', async (t) => {
     assert.deepStrictEqual(Buffer.from(await r.arrayBuffer()), PNG);
   }
   assert.strictEqual((await fetch(`${base}/api/img/p2`)).status, 404);
+  assert.strictEqual(msCalls.images, 1, 'photo links are looked up once, then cached');
+
+  // catalog download: no descriptions, gzip, ETag → 304
+  assert.strictEqual(p1.desc, undefined);
+  assert.strictEqual(p1.d, 1);
+  const raw = await fetch(`${base}/api/catalog`, { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.strictEqual(raw.headers.get('content-encoding'), 'gzip');
+  const etag = raw.headers.get('etag');
+  assert.ok(etag);
+  assert.strictEqual((await fetch(`${base}/api/catalog`, { headers: { 'If-None-Match': etag } })).status, 304);
+  const d = await (await fetch(`${base}/api/product/p1`)).json();
+  assert.deepStrictEqual(d.desc, { ru: 'Описание', uz: 'Описание' });
+  assert.strictEqual((await fetch(`${base}/api/product/nope`)).status, 404);
 
   // order: forged initData rejected
   const items = [{ id: 'p1', qty: 2 }, { id: 'p2', qty: 3 }, { id: 'unknown', qty: 1 }];
@@ -188,4 +209,42 @@ test('full or read-only disk: photos and lists still work', async (t) => {
   const r = await fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items: [{ id: 'p2', qty: 1 }] }) });
   const out = await r.json();
   assert.strictEqual(out.ok, true);
+});
+
+test('restart serves the saved catalog copy even if MoySklad is down', async (t) => {
+  const mockServer = http.createServer(mock).listen(0);
+  await new Promise((r) => mockServer.once('listening', r));
+  mockUrl = `http://127.0.0.1:${mockServer.address().port}`;
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cat-'));
+  const start = (port) => {
+    const app = spawn(process.execPath, ['src/server.js'], {
+      cwd: path.join(__dirname, '..'),
+      env: { PATH: process.env.PATH, PORT: String(port), DATA_DIR: dataDir, IMAGE_CACHE_DIR: path.join(dataDir, 'img'),
+        MOYSKLAD_TOKEN: 'MS', MOYSKLAD_API_URL: `${mockUrl}/ms` },
+      stdio: 'ignore',
+    });
+    t.after(() => app.kill());
+    return app;
+  };
+  const waitCatalog = async (base) => {
+    for (let i = 0; i < 50; i++) {
+      try { const r = await fetch(`${base}/api/catalog`); if (r.ok) return r.json(); } catch {}
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error('no catalog');
+  };
+  t.after(() => { mockServer.close(); mockServer.closeAllConnections(); });
+
+  msDown = false;
+  const a = start(3980);
+  const first = await waitCatalog('http://127.0.0.1:3980');
+  for (let i = 0; i < 30 && !fs.existsSync(path.join(dataDir, 'catalog-snapshot.json')); i++) await new Promise((r) => setTimeout(r, 100));
+  a.kill();
+
+  msDown = true; // MoySklad unavailable after the restart
+  start(3981);
+  const second = await waitCatalog('http://127.0.0.1:3981');
+  msDown = false;
+  assert.deepStrictEqual(second.products.map((p) => p.id), first.products.map((p) => p.id));
+  assert.ok(second.products.length > 0);
 });

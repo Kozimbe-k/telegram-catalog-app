@@ -10,8 +10,23 @@ const headers = () => ({
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// MoySklad allows at most 5 parallel requests per account: stay at 4.
+const MAX_PARALLEL = 4;
+let active = 0;
+const waiting = [];
+async function limited(fn) {
+  if (active >= MAX_PARALLEL) await new Promise((r) => waiting.push(r));
+  active++;
+  try {
+    return await fn();
+  } finally {
+    active--;
+    if (waiting.length) waiting.shift()();
+  }
+}
+
 async function msGet(url, attempt = 1) {
-  const res = await fetch(url, { headers: headers() });
+  const res = await limited(() => fetch(url, { headers: headers() }));
   if (res.status === 429 && attempt <= 5) {
     // rate limit: wait and retry
     const wait = Number(res.headers.get('x-lognex-retry-timeinterval')) || 1000 * attempt;
@@ -25,14 +40,25 @@ async function msGet(url, attempt = 1) {
   return res.json();
 }
 
-/** Reads every row of a list endpoint, page by page. */
+/** Reads every row of a list endpoint: first page, then the rest in parallel. */
 async function listAll(entityPath, params = {}, pageSize = 1000) {
-  const rows = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const qs = new URLSearchParams({ ...params, limit: String(pageSize), offset: String(offset) });
-    const data = await msGet(`${config.moyskladApiUrl}${entityPath}?${qs}`);
-    rows.push(...(data.rows || []));
-    if (!data.rows || data.rows.length < pageSize) break;
+  const page = (offset) =>
+    msGet(`${config.moyskladApiUrl}${entityPath}?${new URLSearchParams({ ...params, limit: String(pageSize), offset: String(offset) })}`);
+  const first = await page(0);
+  const rows = [...(first.rows || [])];
+  const total = Number(first.meta?.size);
+  if (Number.isFinite(total) && total > rows.length) {
+    const offsets = [];
+    for (let o = pageSize; o < total; o += pageSize) offsets.push(o);
+    const pages = await Promise.all(offsets.map(page)); // limited() keeps it to 4 at a time
+    for (const p of pages) rows.push(...(p.rows || []));
+  } else if (!Number.isFinite(total) && rows.length === pageSize) {
+    // no total in the answer: fall back to page by page
+    for (let o = pageSize; ; o += pageSize) {
+      const p = await page(o);
+      rows.push(...(p.rows || []));
+      if (!p.rows || p.rows.length < pageSize) break;
+    }
   }
   return rows;
 }
@@ -66,8 +92,9 @@ function imageLinks(product) {
 }
 
 async function fetchProducts() {
-  // expand=images only works with limit <= 100
-  const rows = await listAll('/entity/product', { expand: 'images' }, 100);
+  // Without expand=images: pages of 1000 instead of 100. Photo links are
+  // fetched per product, only when someone opens it (see fetchImageLinks).
+  const rows = await listAll('/entity/product', {}, 1000);
   return rows
     .filter((p) => !p.archived)
     .filter((p) => !config.showAttr || attrValue(p, config.showAttr) === true)

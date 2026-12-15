@@ -47,6 +47,7 @@
       preview: 'Предпросмотр сообщения (вне Telegram)',
       back: 'Назад',
       cancel: 'Отмена',
+      slow: 'Загружаем каталог, это может занять несколько секунд…',
     },
     uz: {
       catalog: 'Uskunalar katalogi',
@@ -80,6 +81,7 @@
       preview: 'Xabarni oldindan ko\'rish (Telegramdan tashqarida)',
       back: 'Orqaga',
       cancel: 'Bekor qilish',
+      slow: 'Katalog yuklanmoqda, bir necha soniya kuting…',
     },
   };
   function plural(n, one, few, many) {
@@ -120,12 +122,15 @@
 
   // ───────────────────────── Data ─────────────────────────
   async function loadCatalog() {
-    view.innerHTML = '<div class="grid">' + '<div class="skeleton"></div>'.repeat(6) + '</div>';
+    view.innerHTML = '<div class="note" id="slowNote" hidden style="margin:4px 4px 10px"></div><div class="grid">' + '<div class="skeleton"></div>'.repeat(6) + '</div>';
+    const slow = setTimeout(() => { const n = $('#slowNote'); if (n) { n.textContent = t().slow; n.hidden = false; } }, 4000);
     try {
-      const res = await fetch('api/catalog', { cache: 'no-store' });
+      const res = await fetch('api/catalog'); // server answers 304 if unchanged
       if (!res.ok) throw new Error(res.status);
       cat = await res.json();
+      clearTimeout(slow);
     } catch (e) {
+      clearTimeout(slow);
       view.innerHTML = `<div class="empty"><b>${esc(t().loadError)}</b><br><br><button class="btn" data-act="reload">${esc(t().retry)}</button></div>`;
       return;
     }
@@ -200,15 +205,42 @@
     return html || empty(t().emptyFolder);
   }
 
+  // Descriptions are not in the catalog download: fetched when a product is opened.
+  const descCache = new Map();
+  function loadDesc(p) {
+    if (p.desc || !p.d || descCache.has(p.id)) return;
+    descCache.set(p.id, null);
+    fetch(`api/product/${encodeURIComponent(p.id)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!data) { descCache.delete(p.id); return; }
+        p.desc = data.desc;
+        const s = top();
+        if (s.v === 'product' && s.id === p.id) {
+          const el = document.querySelector(`[data-desc-for="${CSS.escape(p.id)}"]`);
+          if (el) { el.textContent = nm(p.desc) || ''; el.hidden = !nm(p.desc); el.classList.remove('loading'); }
+        }
+      })
+      .catch(() => descCache.delete(p.id));
+  }
+
   function screenProduct(id) {
     const p = idx.product.get(id);
     if (!p) return empty(t().nothing);
+    loadDesc(p);
+    if (!p.desc && p.d) {
+      return productPage(p, `<div class="desc loading" data-desc-for="${esc(p.id)}">…</div>`);
+    }
     const desc = nm(p.desc);
+    return productPage(p, desc ? `<div class="desc">${esc(desc)}</div>` : '');
+  }
+
+  function productPage(p, descHtml) {
     return `<div class="product">
       <div class="ph">${ICON}${p.img ? img(p.id, 'lg') : ''}</div>
       <h2>${esc(nm(p.name))}</h2>
       ${p.article ? `<div class="art">${esc(t().article)}: ${esc(p.article)}</div>` : ''}
-      ${desc ? `<div class="desc">${esc(desc)}</div>` : ''}
+      ${descHtml}
       <div class="actions" data-qty-for="${esc(p.id)}" data-big="1">${qtyControl(p.id, true)}</div>
     </div>`;
   }

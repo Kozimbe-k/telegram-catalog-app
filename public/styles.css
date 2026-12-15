@@ -108,3 +108,4 @@ textarea { width: 100%; min-height: 84px; resize: vertical; border: 0; outline: 
 .modal-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .modal-actions button { min-height: 40px; padding: 0 14px; border-radius: 10px; color: var(--link); font-weight: 600; }
 .modal-actions .primary { background: var(--accent); color: var(--accent-text); }
+.desc.loading { color: var(--hint); }

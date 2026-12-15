@@ -1,5 +1,7 @@
 'use strict';
 // Loads the catalog (MoySklad or demo), normalises it and keeps it cached in memory.
+const fs = require('node:fs');
+const path = require('node:path');
 const config = require('./config');
 const moysklad = require('./moysklad');
 
@@ -142,6 +144,8 @@ async function load() {
         const [f, p] = await Promise.all([moysklad.fetchFolders(), moysklad.fetchProducts()]);
         current = build(f, p);
         console.log(`[catalog] loaded ${current.products.length} products, ${current.folders.length} folders in ${Date.now() - t} ms`);
+        logTopCategories(current);
+        saveSnapshot(f, p, current.updatedAt);
       }
     } catch (err) {
       console.error('[catalog] load failed:', err.message);
@@ -154,12 +158,54 @@ async function load() {
   return loading;
 }
 
-async function get() {
-  return current || load();
+// A copy of the last catalog on disk, so a restart serves at once
+// while the fresh copy loads from MoySklad in the background.
+const snapshotFile = () => path.join(config.dataDir, 'catalog-snapshot.json');
+
+function saveSnapshot(folders, products, savedAt) {
+  const file = snapshotFile();
+  const tmp = `${file}.tmp`;
+  fs.promises
+    .mkdir(config.dataDir, { recursive: true })
+    .then(() => fs.promises.writeFile(tmp, JSON.stringify({ savedAt, folders, products })))
+    .then(() => fs.promises.rename(tmp, file))
+    .catch((err) => console.warn('[catalog] could not save snapshot:', err.message));
 }
 
-/** JSON sent to the mini-app (no internal fields). */
-function publicJson(cat) {
+function readSnapshot() {
+  try {
+    const s = JSON.parse(fs.readFileSync(snapshotFile(), 'utf8'));
+    const cat = build(s.folders, s.products);
+    cat.updatedAt = s.savedAt || cat.updatedAt;
+    return cat;
+  } catch {
+    return null;
+  }
+}
+
+let lastTopLog = '';
+function logTopCategories(cat) {
+  const top = cat.folders.filter((f) => !f.parentId).map((f) => `${f.name.ru} (${f.count})`).join(', ');
+  if (top !== lastTopLog) console.log(`[catalog] top categories: ${top}`);
+  lastTopLog = top;
+}
+
+async function get() {
+  if (current) return current;
+  if (config.moyskladToken) {
+    const snap = readSnapshot();
+    if (snap) {
+      current = snap;
+      console.log(`[catalog] serving saved copy from ${snap.updatedAt} (${snap.products.length} products), refreshing`);
+      load().catch(() => {});
+      return current;
+    }
+  }
+  return load();
+}
+
+/** JSON sent to the mini-app (no internal fields). Descriptions only with withDesc. */
+function publicJson(cat, { withDesc = false } = {}) {
   return {
     updatedAt: cat.updatedAt,
     demo: Boolean(cat.demo),
@@ -168,7 +214,7 @@ function publicJson(cat) {
       id: p.id,
       folderId: p.folderId,
       name: p.name,
-      desc: p.desc,
+      ...(withDesc ? { desc: p.desc } : { d: p.desc.ru || p.desc.uz ? 1 : 0 }),
       article: p.article,
       img: Boolean(p.images) || p.imagesExpanded === false,
     })),
@@ -188,4 +234,4 @@ function startAutoRefresh() {
   setInterval(() => load().catch(() => {}), config.refreshMinutes * 60 * 1000).unref();
 }
 
-module.exports = { load, get, publicJson, folderPath, startAutoRefresh, parseName, build };
+module.exports = { load, get, publicJson, folderPath, startAutoRefresh, parseName, build, logTopCategories };
