@@ -176,6 +176,10 @@ Steps:
 
 Send `/start` to the bot. Each push to the `main` branch on GitHub redeploys automatically.
 
+`railway.json` holds the build and run settings (Dockerfile build, `/health` check,
+restart on crash, no overlap between old and new deploy so two bots never poll at once).
+Changes to `README.md` or `test/` don't trigger a redeploy.
+
 **After 30 days:** new accounts start on a 30-day trial. When it ends, Railway stops the
 services. Open Railway's **Plans** page, choose **Free** (or Hobby), and redeploy the
 service. Put a reminder in your calendar.
