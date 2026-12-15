@@ -81,9 +81,12 @@ with a temporary number and the order is retried every 2 minutes for about an ho
 
 Set `AMO_DOMAIN`, `AMO_TOKEN` and `AMO_STATUS_NEW` (see `.env.example`) and:
 
-- the bot asks every client for their phone with Telegram's own **Share phone**
-  button, after `/start` and after each list, until they share it. Telegram never
-  gives a bot the number without that tap. A contact of someone else is ignored;
+- phone first: until a client shares their phone, `/start` (and any other message)
+  only shows Telegram's own **Share phone** button. Once they share it, the bot
+  thanks them and sends the greeting with the catalog button. It also asks again
+  after each list sent without a phone. Telegram never gives a bot the number
+  without that tap. A contact of someone else is ignored. The menu button still
+  opens the catalog for a client who doesn't share;
 - in the mini-app, a client without a phone also gets Telegram's own phone popup
   right after sending a list (Telegram 6.9 or newer). Sharing there sends the same
   contact message to the bot, so it is handled exactly like the chat button;

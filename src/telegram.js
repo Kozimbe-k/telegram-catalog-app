@@ -89,17 +89,26 @@ async function onMessage(msg) {
     return;
   }
 
-  if (!config.webAppUrl) {
-    await api('sendMessage', { chat_id: msg.chat.id, text: t[lang].noWebApp });
+  // Phone first: until the client shares it, any message (including /start) only asks for it.
+  // The greeting and the catalog button come after the phone (see contacts.js).
+  if (askPhoneEnabled() && msg.from && !hasPhone(msg.from.id)) {
+    await askPhone(msg.chat.id, lang);
     return;
   }
-  // Any message (including /start) answers with the welcome text and the catalog button.
+  await sendWelcome(msg.chat.id, lang, msg.from?.first_name);
+}
+
+/** The greeting with the "Open catalog" button. */
+async function sendWelcome(chatId, lang, firstName) {
+  if (!config.webAppUrl) {
+    await api('sendMessage', { chat_id: chatId, text: t[lang].noWebApp });
+    return;
+  }
   await api('sendMessage', {
-    chat_id: msg.chat.id,
-    text: t[lang].welcome(msg.from?.first_name || ''),
+    chat_id: chatId,
+    text: t[lang].welcome(firstName || ''),
     reply_markup: catalogKeyboard(lang),
   });
-  if (askPhoneEnabled() && msg.from && !hasPhone(msg.from.id)) await askPhone(msg.chat.id, lang);
 }
 
 async function setup() {
@@ -145,4 +154,4 @@ async function startPolling() {
   }
 }
 
-module.exports = { api, verifyInitData, startPolling, askPhone, askPhoneEnabled, hasPhone, onContact };
+module.exports = { api, verifyInitData, startPolling, askPhone, askPhoneEnabled, hasPhone, onContact, sendWelcome };
