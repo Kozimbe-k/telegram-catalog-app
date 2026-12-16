@@ -54,5 +54,15 @@ module.exports = {
   amoSourceFieldId: env('AMO_SOURCE_FIELD_ID'),
   amoTgUsernameFieldId: env('AMO_TG_USERNAME_FIELD_ID'),
 
+  // Ad form leads from a Google Sheet into amoCRM (off unless SHEET_LEADS=on and amoCRM is set)
+  sheetLeadsEnabled: /^(1|on|yes|true)$/i.test(env('SHEET_LEADS')),
+  sheetLeadsUrl: env('SHEET_LEADS_URL'),
+  sheetLeadsGid: env('SHEET_LEADS_GID'),
+  // e.g. 2026-12-16T14:23+05:00: rows created before it are never sent
+  sheetLeadsSince: (() => { const s = env('SHEET_LEADS_SINCE'); const d = s ? new Date(s) : null; return d && !isNaN(d) ? d : null; })(),
+  sheetLeadsMinutes: Math.max(1, Number(env('SHEET_LEADS_MINUTES', '5')) || 5),
+  sheetLeadsTag: env('SHEET_LEADS_TAG', 'Ad form'),
+  sheetLeadsPhonePrefix: env('SHEET_LEADS_PHONE_PREFIX', '+998'),
+
   refreshMinutes: Math.max(1, Number(env('CATALOG_REFRESH_MINUTES', '15')) || 15),
 };

@@ -11,6 +11,7 @@ const { handleOrder } = require('./order');
 const orders = require('./orders');
 const leads = require('./leads');
 const contacts = require('./contacts');
+const sheetLeads = require('./sheet-leads');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
 const IMG_DIR = config.imageCacheDir;
@@ -230,6 +231,7 @@ server.listen(config.port, () => {
   catalog.startAutoRefresh();
   orders.startRetryLoop();
   leads.startRetryLoop();
+  sheetLeads.start();
   telegram.onContact(contacts.handle);
   telegram.startPolling();
 });
