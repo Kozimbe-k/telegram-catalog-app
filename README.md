@@ -85,11 +85,14 @@ Set `AMO_DOMAIN`, `AMO_TOKEN` and `AMO_STATUS_NEW` (see `.env.example`) and:
   only shows Telegram's own **Share phone** button. Once they share it, the bot
   thanks them and sends the greeting with the catalog button. It also asks again
   after each list sent without a phone. Telegram never gives a bot the number
-  without that tap. A contact of someone else is ignored. The menu button still
-  opens the catalog for a client who doesn't share;
-- in the mini-app, a client without a phone also gets Telegram's own phone popup
-  right after sending a list (Telegram 6.9 or newer). Sharing there sends the same
-  contact message to the bot, so it is handled exactly like the chat button;
+  without that tap. A contact of someone else is ignored;
+- the catalog itself is closed until then: opened from the menu button, the mini-app
+  shows only a **Share phone** button (Telegram's own popup, Telegram 6.9 or newer;
+  older apps are told to share it in the chat). The catalog opens as soon as the bot
+  has the number. The server checks it too: `/api/catalog` and `/api/product` answer
+  only a Telegram user who shared a phone (photos stay public by product id).
+  Sharing in the mini-app sends the same contact message to the bot, so it is
+  handled exactly like the chat button;
 - every list becomes an amoCRM lead with its contact, the tag `Telegram catalog`,
   the MoySklad order total as the budget, and a note with the products, the
   client's comment and a link to the MoySklad order;

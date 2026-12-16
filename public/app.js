@@ -50,6 +50,12 @@
       back: 'Назад',
       cancel: 'Отмена',
       slow: 'Загружаем каталог, это может занять несколько секунд…',
+      phoneTitle: 'Поделитесь номером телефона',
+      phoneText: 'Каталог откроется сразу после этого. Наш специалист позвонит вам с 10:00 до 19:00 и поможет с подбором оборудования.',
+      phoneBtn: 'Поделиться номером',
+      phoneWait: 'Получаем номер…',
+      phoneInChat: 'Закройте каталог и нажмите «Поделиться номером» в чате с ботом.',
+      openInTg: 'Откройте каталог в Telegram, через нашего бота.',
     },
     uz: {
       catalog: 'Uskunalar katalogi',
@@ -86,6 +92,12 @@
       back: 'Orqaga',
       cancel: 'Bekor qilish',
       slow: 'Katalog yuklanmoqda, bir necha soniya kuting…',
+      phoneTitle: 'Telefon raqamingizni yuboring',
+      phoneText: 'Shundan so\'ng katalog darhol ochiladi. Mutaxassisimiz 10:00 dan 19:00 gacha qo\'ng\'iroq qilib, uskunalarni tanlashda yordam beradi.',
+      phoneBtn: 'Raqamni yuborish',
+      phoneWait: 'Raqam qabul qilinmoqda…',
+      phoneInChat: 'Katalogni yoping va bot bilan chatda «Raqamni yuborish» tugmasini bosing.',
+      openInTg: 'Katalogni Telegramda, botimiz orqali oching.',
     },
   };
   function plural(n, one, few, many) {
@@ -109,6 +121,7 @@
   let cat = null; // catalog
   let idx = null; // lookups
   let sending = false;
+  let gate = null; // 'phone' | 'telegram' | 'wait': the catalog is closed until the phone is shared
 
   const t = () => T[lang];
   const $ = (s) => document.querySelector(s);
@@ -125,18 +138,31 @@
     productId ? `<img loading="lazy" alt="" src="api/img/${encodeURIComponent(productId)}?s=${size}" onerror="this.remove()">` : '';
 
   // ───────────────────────── Data ─────────────────────────
-  async function loadCatalog() {
-    view.innerHTML = '<div class="note" id="slowNote" hidden style="margin:4px 4px 10px"></div><div class="grid">' + '<div class="skeleton"></div>'.repeat(6) + '</div>';
-    const slow = setTimeout(() => { const n = $('#slowNote'); if (n) { n.textContent = t().slow; n.hidden = false; } }, 4000);
+  // The server checks this to open the catalog only for clients who shared their phone.
+  const authHeaders = () => (inTg ? { 'X-Telegram-Init-Data': tg.initData } : {});
+
+  async function loadCatalog(quiet) {
+    if (!quiet) view.innerHTML = '<div class="note" id="slowNote" hidden style="margin:4px 4px 10px"></div><div class="grid">' + '<div class="skeleton"></div>'.repeat(6) + '</div>';
+    const slow = quiet ? null : setTimeout(() => { const n = $('#slowNote'); if (n) { n.textContent = t().slow; n.hidden = false; } }, 4000);
     try {
-      const res = await fetch('api/catalog'); // server answers 304 if unchanged
+      const res = await fetch('api/catalog', { headers: authHeaders() }); // server answers 304 if unchanged
+      if (res.status === 401 || res.status === 403) {
+        clearTimeout(slow);
+        const data = await res.json().catch(() => ({}));
+        if (data.needPhone || data.needTelegram) {
+          if (gate !== 'wait') { gate = data.needPhone ? 'phone' : 'telegram'; render(); }
+          return false;
+        }
+      }
       if (!res.ok) throw new Error(res.status);
       cat = await res.json();
+      gate = null;
       clearTimeout(slow);
     } catch (e) {
       clearTimeout(slow);
+      if (quiet) return false;
       view.innerHTML = `<div class="empty"><b>${esc(t().loadError)}</b><br><br><button class="btn" data-act="reload">${esc(t().retry)}</button></div>`;
-      return;
+      return false;
     }
     idx = { folder: new Map(), children: new Map(), products: new Map(), product: new Map() };
     for (const f of cat.folders) {
@@ -153,6 +179,32 @@
     for (const id of [...cart.keys()]) if (!idx.product.has(id)) cart.delete(id);
     saveCart();
     render();
+    return true;
+  }
+
+  // ───────────────────────── Phone first ─────────────────────────
+  const canAskInApp = () => inTg && typeof tg.requestContact === 'function' && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9');
+  function screenGate() {
+    const PHONE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></svg>';
+    if (gate === 'telegram') return `<div class="empty">${PHONE}<b>${esc(t().catalog)}</b>${esc(t().openInTg)}</div>`;
+    if (gate === 'wait') return `<div class="empty">${PHONE}<b>${esc(t().phoneWait)}</b></div>`;
+    return `<div class="empty">${PHONE}<b>${esc(t().phoneTitle)}</b>${esc(t().phoneText)}<br><br>` +
+      (canAskInApp() ? `<button class="btn" data-act="share">${esc(t().phoneBtn)}</button>` : esc(t().phoneInChat)) + '</div>';
+  }
+  function sharePhone() {
+    // Telegram's own popup sends the number to the bot as a contact message;
+    // the catalog opens as soon as the bot has saved it.
+    tg.requestContact(async (shared) => {
+      if (!shared) return;
+      gate = 'wait';
+      render();
+      for (let i = 0; i < 20; i++) {
+        if (await loadCatalog(true)) return;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      gate = 'phone';
+      render();
+    });
   }
 
   // ───────────────────────── Pieces ─────────────────────────
@@ -214,7 +266,7 @@
   function loadDesc(p) {
     if (p.desc || !p.d || descCache.has(p.id)) return;
     descCache.set(p.id, null);
-    fetch(`api/product/${encodeURIComponent(p.id)}`)
+    fetch(`api/product/${encodeURIComponent(p.id)}`, { headers: authHeaders() })
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (!data) { descCache.delete(p.id); return; }
@@ -312,7 +364,8 @@
     $('#searchBox').hidden = !(s.v === 'home' || s.v === 'folder');
 
     let title = t().catalog;
-    if (!cat) { /* loading */ }
+    if (gate) { view.innerHTML = screenGate(); $('#searchBox').hidden = true; }
+    else if (!cat) { /* loading */ }
     else if (searching) view.innerHTML = screenSearch(query);
     else if (s.v === 'home') view.innerHTML = screenHome();
     else if (s.v === 'folder') { view.innerHTML = screenFolder(s.id); title = nm(idx.folder.get(s.id)?.name); }
@@ -402,6 +455,7 @@
       case 'remove': setQty(id, 0); haptic(); break;
       case 'home': stack = [{ v: 'home' }]; render(); break;
       case 'reload': loadCatalog(); break;
+      case 'share': sharePhone(); break;
       case 'clear': confirmBox(t().clearConfirm, (ok) => { if (ok) { cart.clear(); saveCart(); render(); } }); break;
     }
   });

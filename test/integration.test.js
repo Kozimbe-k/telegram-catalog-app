@@ -391,6 +391,17 @@ test('phone at /start, amoCRM lead for Charos, No phone stage until the client s
   // 2. a list without a phone: MoySklad order, lead in No phone, one more ask
   const initData = sign({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify(from) });
   const post = (items) => fetch(`${base}/api/order`, { method: 'POST', body: JSON.stringify({ initData, items, lang: 'uz', comment: 'Maktab zali' }) }).then((r) => r.json());
+
+  // the catalog stays closed: outside Telegram, and in Telegram until the phone is shared
+  const catalogAs = (data) => fetch(`${base}/api/catalog`, { headers: data ? { 'X-Telegram-Init-Data': data } : {} });
+  let r = await catalogAs(null);
+  assert.strictEqual(r.status, 401);
+  r = await catalogAs('user=%7B%22id%22%3A555%7D&auth_date=1&hash=00');
+  assert.strictEqual(r.status, 401, 'forged initData');
+  r = await catalogAs(initData);
+  assert.strictEqual(r.status, 403);
+  assert.strictEqual((await r.json()).needPhone, true);
+  assert.strictEqual((await fetch(`${base}/api/product/p1`, { headers: { 'X-Telegram-Init-Data': initData } })).status, 403);
   let out = await post([{ id: 'p1', qty: 2 }]);
   assert.strictEqual(out.hasPhone, false, log);
   let lead = amo.calls.find((c) => c.path === '/leads/complex').body[0];
@@ -420,6 +431,11 @@ test('phone at /start, amoCRM lead for Charos, No phone stage until the client s
   await wait(() => welcomes().length === 1, 'greeting after the phone');
   assert.ok(welcomes()[0].reply_markup.inline_keyboard[0][0].web_app);
   assert.ok(sent.indexOf(welcomes()[0]) > sent.findIndex((m) => /Rahmat/.test(m.text || '')));
+  // after the phone the catalog opens
+  r = await catalogAs(initData);
+  assert.strictEqual(r.status, 200);
+  assert.ok((await r.json()).products.length > 0);
+  assert.strictEqual((await fetch(`${base}/api/product/p1`, { headers: { 'X-Telegram-Init-Data': initData } })).status, 200);
   assert.deepStrictEqual(ms.updates.at(-1), { id: ms.orders.at(-1).agent.meta.href.split('/').pop(), phone: '+998901234567' });
   assert.deepStrictEqual(amo.calls.find((c) => c.path === '/contacts').body,
     [{ id: 1000, custom_fields_values: [{ field_code: 'PHONE', values: [{ value: '+998901234567', enum_code: 'WORK' }] }] }]);

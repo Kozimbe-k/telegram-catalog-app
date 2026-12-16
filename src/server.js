@@ -81,7 +81,7 @@ function catalogPayload(cat) {
 
 function serveCatalog(req, res, cat) {
   const c = catalogPayload(cat);
-  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding' };
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-cache', ETag: c.etag, Vary: 'Accept-Encoding, X-Telegram-Init-Data' };
   if (req.headers['if-none-match'] === c.etag) {
     res.writeHead(304, headers);
     return res.end();
@@ -172,17 +172,34 @@ async function serveImage(res, productId, size) {
   res.end(img.body);
 }
 
+/**
+ * The catalog opens only for Telegram users who shared their phone (when the
+ * phone ask is on). The mini-app sends its initData in a header.
+ * Returns null when the request may see the catalog.
+ */
+function phoneGate(req) {
+  if (!telegram.askPhoneEnabled()) return null;
+  const user = telegram.verifyInitData(req.headers['x-telegram-init-data']);
+  if (!user) return { status: 401, body: { ok: false, error: 'open in telegram', needTelegram: true } };
+  if (!telegram.hasPhone(user.id)) return { status: 403, body: { ok: false, error: 'phone needed', needPhone: true } };
+  return null;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
     if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true });
 
     if (req.method === 'GET' && url.pathname === '/api/catalog') {
+      const gate = phoneGate(req);
+      if (gate) return send(res, gate.status, gate.body, { 'Cache-Control': 'no-store' });
       return serveCatalog(req, res, await catalog.get());
     }
 
     const prod = url.pathname.match(/^\/api\/product\/([\w-]{1,64})$/);
     if (req.method === 'GET' && prod) {
+      const gate = phoneGate(req);
+      if (gate) return send(res, gate.status, gate.body, { 'Cache-Control': 'no-store' });
       const p = (await catalog.get()).productById.get(prod[1]);
       if (!p) return send(res, 404, { ok: false, error: 'not found' });
       const body = Buffer.from(JSON.stringify({ id: p.id, desc: p.desc }));
