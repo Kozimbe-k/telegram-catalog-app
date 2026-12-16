@@ -24,7 +24,7 @@ const textField = (id, value) => ({ field_id: Number(id), values: [{ value: Stri
  * contact = { id } for a known contact, or { name, phone, username } for a new one.
  * Returns { leadId, contactId }.
  */
-async function createLead({ name, price, statusId, contact }) {
+async function createLead({ name, price, statusId, contact, tag = config.amoTag }) {
   const contactJson = contact.id
     ? { id: Number(contact.id) }
     : {
@@ -40,9 +40,9 @@ async function createLead({ name, price, statusId, contact }) {
       price: Math.round(price || 0),
       ...(config.amoPipelineId ? { pipeline_id: Number(config.amoPipelineId) } : {}),
       status_id: Number(statusId),
-      ...(config.amoSourceFieldId ? { custom_fields_values: [textField(config.amoSourceFieldId, config.amoTag)] } : {}),
+      ...(config.amoSourceFieldId && tag ? { custom_fields_values: [textField(config.amoSourceFieldId, tag)] } : {}),
       _embedded: {
-        tags: config.amoTag ? [{ name: config.amoTag }] : [],
+        tags: tag ? [{ name: tag }] : [],
         contacts: [contactJson],
       },
     },
@@ -62,4 +62,25 @@ async function setContactPhone(contactId, phone) {
   return amo('PATCH', '/contacts', [{ id: Number(contactId), custom_fields_values: [phoneField(phone)] }]);
 }
 
-module.exports = { enabled, createLead, addNote, moveLead, setContactPhone };
+const digitsOf = (v) => String(v || '').replace(/\D/g, '');
+
+/** The first contact whose phone ends with the same 9 digits (the number without the country code). */
+async function findContactByPhone(phone) {
+  const tail = digitsOf(phone).slice(-9);
+  if (tail.length < 9) return null;
+  const out = await amo('GET', `/contacts?query=${tail}&limit=50`);
+  const list = out?._embedded?.contacts || [];
+  return list.find((c) => (c.custom_fields_values || []).some((f) => f.field_code === 'PHONE'
+    && (f.values || []).some((v) => digitsOf(v.value).endsWith(tail)))) || null;
+}
+
+/** The contact's leads with their stage: [{ id, status_id, pipeline_id }] */
+async function contactLeads(contactId) {
+  const c = await amo('GET', `/contacts/${Number(contactId)}?with=leads`);
+  const ids = (c?._embedded?.leads || []).map((l) => l.id).slice(-50);
+  if (!ids.length) return [];
+  const out = await amo('GET', `/leads?${ids.map((id) => `filter[id][]=${Number(id)}`).join('&')}&limit=50`);
+  return out?._embedded?.leads || [];
+}
+
+module.exports = { enabled, createLead, addNote, moveLead, setContactPhone, findContactByPhone, contactLeads };

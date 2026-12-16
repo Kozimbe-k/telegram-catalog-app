@@ -105,6 +105,25 @@ Set `AMO_DOMAIN`, `AMO_TOKEN` and `AMO_STATUS_NEW` (see `.env.example`) and:
 What the bot remembers about each client (phone, counterparty, amoCRM contact) is
 in `DATA_DIR/clients.json`, so keep `DATA_DIR` on a volume.
 
+## Ad form leads from a Google Sheet (optional)
+
+For ad leads that Meta writes into a Google Sheet (columns `id`, `created_time`,
+`full_name`, `phone_number`, `platform`, `campaign_name`, ...). With amoCRM set up as
+above, set `SHEET_LEADS=on` and `SHEET_LEADS_URL` (the sheet's link; it must be open to
+anyone with the link). Every `SHEET_LEADS_MINUTES` (5) the bot reads the sheet and, for
+each row it has not handled yet:
+
+- skips rows created before `SHEET_LEADS_SINCE` and numbers that don't start with
+  `SHEET_LEADS_PHONE_PREFIX` (`+998`);
+- finds the amoCRM contact by phone (last 9 digits) or creates it;
+- if that contact has an open lead in `AMO_PIPELINE_ID`, adds a note "Повторная заявка"
+  to it; otherwise creates a lead in `AMO_STATUS_NEW` with the tag `SHEET_LEADS_TAG`
+  (`Ad form`) and a note: name, phone, time in Tashkent, Instagram/Facebook, campaign,
+  ad, form, and the answers to any extra form questions.
+
+If amoCRM is down, the row is tried again at the next look. Handled rows are in
+`DATA_DIR/sheet-leads.json`. `SHEET_LEADS=off` stops it.
+
 ## 3. Prepare the catalog in MoySklad
 
 Nothing is required: by default every non-archived product is shown, grouped by its
