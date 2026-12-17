@@ -132,8 +132,13 @@ async function sendLead(lead) {
   return { leadId };
 }
 
-async function fetchSheet() {
-  const res = await fetch(csvUrl(config.sheetLeadsUrl, config.sheetLeadsGid), { redirect: 'follow' });
+/** SHEET_LEADS_URL may hold several sheet links, separated by spaces, commas or new lines. */
+function sheetUrls(value = config.sheetLeadsUrl, gid = config.sheetLeadsGid) {
+  return [...new Set(String(value || '').split(/[\s,]+/).filter(Boolean).map((s) => csvUrl(s, gid)))];
+}
+
+async function fetchSheet(url) {
+  const res = await fetch(url, { redirect: 'follow' });
   const type = res.headers.get('content-type') || '';
   const text = await res.text();
   if (!res.ok || /text\/html/i.test(type)) {
@@ -150,14 +155,28 @@ async function runOnce() {
     const state = store.read(STATE, { done: {}, tries: {} });
     state.done ||= {};
     state.tries ||= {};
-    const rows = toLeads(await fetchSheet());
-    if (!config.sheetLeadsSince && !state.started) {
-      // no start time given: only rows that arrive after the first look are sent
-      for (const l of rows) state.done[l.key] ||= { skipped: 'before start', at: new Date().toISOString() };
-      state.started = new Date().toISOString();
-      store.write(STATE, state);
-      console.log(`[sheet] first look: ${rows.length} existing row(s) left as they are`);
-      return;
+    const urls = sheetUrls();
+    // older state had one sheet and a single "started" time: it belongs to the first sheet
+    if (!state.sheets) state.sheets = state.started && urls[0] ? { [urls[0]]: state.started } : {};
+    const rows = [];
+    for (const [i, url] of urls.entries()) {
+      let sheetRows;
+      try {
+        sheetRows = toLeads(await fetchSheet(url));
+      } catch (err) {
+        console.error(`[sheet] could not read sheet ${i + 1}:`, err.message);
+        continue;
+      }
+      if (!config.sheetLeadsSince && !state.sheets[url]) {
+        // no start time given: only rows that arrive after the first look at this sheet are sent
+        for (const l of sheetRows) state.done[l.key] ||= { skipped: 'before start', at: new Date().toISOString() };
+        state.sheets[url] = new Date().toISOString();
+        store.write(STATE, state);
+        console.log(`[sheet] first look at sheet ${i + 1}: ${sheetRows.length} existing row(s) left as they are`);
+        continue;
+      }
+      state.sheets[url] ||= new Date().toISOString();
+      rows.push(...sheetRows);
     }
     const todo = pick(rows, state, config.sheetLeadsSince, config.sheetLeadsPhonePrefix).slice(0, MAX_PER_RUN);
     for (const lead of todo) {
@@ -195,9 +214,9 @@ function start() {
     console.warn('[sheet] SHEET_LEADS is on but SHEET_LEADS_URL or the amoCRM settings are missing: off');
     return;
   }
-  console.log(`[sheet] watching the lead sheet every ${config.sheetLeadsMinutes} min${config.sheetLeadsSince ? `, rows from ${config.sheetLeadsSince.toISOString()}` : ''}`);
+  console.log(`[sheet] watching ${sheetUrls().length} lead sheet(s) every ${config.sheetLeadsMinutes} min${config.sheetLeadsSince ? `, rows from ${config.sheetLeadsSince.toISOString()}` : ''}`);
   setTimeout(runOnce, 5000).unref();
   setInterval(runOnce, config.sheetLeadsMinutes * 60 * 1000).unref();
 }
 
-module.exports = { start, runOnce, csvUrl, parseCsv, normalizePhone, toLeads, pick, noteText };
+module.exports = { start, runOnce, csvUrl, sheetUrls, parseCsv, normalizePhone, toLeads, pick, noteText };
