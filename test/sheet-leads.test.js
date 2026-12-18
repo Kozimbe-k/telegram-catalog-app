@@ -12,6 +12,11 @@ const row = (id, time, name, phone, platform = 'ig') =>
   `l:${id},${time},ag:1,V1,as:1,M1 - AA,c:1,CBO - Leads - 14.12,f:1,Sportleader - sms- 1,false,${platform},${name},p:${phone},CREATED`;
 
 const sheet = { rows: [], html: false };
+// a second form with its own questions, like the SMS 2 sheet
+const HEAD2 = 'id,created_time,ad_id,ad_name,adset_id,adset_name,campaign_id,campaign_name,form_id,form_name,is_organic,platform,klub_ochmoqchimisiz?,qanday_kattalikda?,ismingiz?,telefon_raqamingiz?,phone_number,lead_status';
+const row2 = (id, time, name, phone) =>
+  `l:${id},${time},ag:2,V4,as:2,M1 - AA,c:2,CBO - Leads - 15-12 sms,f:2,Sportleader - sms,false,fb,fitness_klub_ochmoqchiman,500,${name},${phone.slice(-9)},p:${phone},CREATED`;
+const sheet2 = { rows: [] };
 const amo = { calls: [], nextLead: 500, down: false };
 // existing amoCRM data: contact 10 has an open lead, contact 20 only a closed one
 const contacts = [
@@ -30,6 +35,10 @@ function mock(req, res) {
       if (sheet.html) { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end('<html>sign in</html>'); }
       res.writeHead(200, { 'Content-Type': 'text/csv' });
       return res.end([HEAD, ...sheet.rows].join('\r\n'));
+    }
+    if (u.pathname === '/sheet2.csv') {
+      res.writeHead(200, { 'Content-Type': 'text/csv' });
+      return res.end([HEAD2, ...sheet2.rows].join('\r\n'));
     }
     if (u.pathname.startsWith('/amo/api/v4/')) {
       assert.strictEqual(req.headers.authorization, 'Bearer AMO');
@@ -76,6 +85,7 @@ test('sheet watcher', async (t) => {
   const sl = require('../src/sheet-leads');
   const state = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'sheet-leads.json'), 'utf8'));
   const posts = () => amo.calls.filter((c) => c.method === 'POST');
+  const notes2 = () => posts().filter((c) => /\/notes$/.test(c.path)).pop().body[0].params.text;
 
   sheet.rows = [
     row(1, '2026-12-16T04:00:00-05:00', 'Old Lead', '+998901234567'), // 14:00 Tashkent: before the start time
@@ -122,11 +132,27 @@ test('sheet watcher', async (t) => {
   assert.strictEqual(state().done['l:6'].leadId, 502);
   assert.strictEqual(state().tries['l:6'], undefined);
 
-  // sheet closed to link viewers: nothing breaks, nothing is marked
+  // a second sheet added later: its rows from the start time are sent, older ones are not
+  const config = require('../src/config');
+  config.sheetLeadsUrl = `${base}/sheet.csv, ${base}/sheet2.csv`;
+  sheet2.rows = [
+    row2(21, '2026-12-16T03:37:23-05:00', 'Iskandar', '+998936912222'), // 13:37 Tashkent: before the start time
+    row2(22, '2026-12-16T10:43:52-05:00', 'SHERZOD', '+998933210343'),
+  ];
+  await sl.runOnce();
+  assert.strictEqual(state().done['l:21'], undefined);
+  assert.strictEqual(state().done['l:22'].leadId, 503);
+  const last = posts().filter((c) => c.path === '/leads/complex').pop().body[0];
+  assert.strictEqual(last.name, 'Ad form, SHERZOD');
+  assert.match(notes2(), /Реклама: кампания CBO - Leads - 15-12 sms, объявление V4, форма Sportleader - sms\nklub ochmoqchimisiz\?: fitness klub ochmoqchiman\nqanday kattalikda\?: 500$/);
+
+  // one sheet closed to link viewers: nothing breaks, nothing is marked, the other sheet still works
   sheet.html = true;
   sheet.rows.push(row(7, '2026-12-16T05:10:00-05:00', 'Kamola', '+998911234567'));
+  sheet2.rows.push(row2(23, '2026-12-16T16:39:03-05:00', 'Asadbek', '+998947581117'));
   await sl.runOnce();
   assert.strictEqual(state().done['l:7'], undefined);
+  assert.strictEqual(state().done['l:23'].leadId, 504);
 });
 
 test('helpers', () => {
@@ -140,6 +166,9 @@ test('helpers', () => {
   assert.strictEqual(sl.normalizePhone('p:+998 90 123-45-67'), '+998901234567');
   assert.strictEqual(sl.normalizePhone('975481811'), '+998975481811');
   assert.strictEqual(sl.normalizePhone('p:'), '');
+  assert.deepStrictEqual(sl.sheetUrls('https://docs.google.com/spreadsheets/d/AAAAAAAAAAAAAAAAAAAAAA/edit?gid=0#gid=0,\n BBBBBBBBBBBBBBBBBBBBBB  AAAAAAAAAAAAAAAAAAAAAA', ''),
+    ['https://docs.google.com/spreadsheets/d/AAAAAAAAAAAAAAAAAAAAAA/export?format=csv&gid=0',
+      'https://docs.google.com/spreadsheets/d/BBBBBBBBBBBBBBBBBBBBBB/export?format=csv&gid=0']);
   // a form with its own questions (like the LOGIC form): answers go into the note, the phone question does not
   const [lead] = sl.toLeads([
     ['id', 'created_time', 'platform', 'qanday_klub?', 'ismingiz?', 'telefon_raqamingiz?', 'phone_number'],

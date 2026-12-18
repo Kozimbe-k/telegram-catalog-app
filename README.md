@@ -109,8 +109,9 @@ in `DATA_DIR/clients.json`, so keep `DATA_DIR` on a volume.
 
 For ad leads that Meta writes into a Google Sheet (columns `id`, `created_time`,
 `full_name`, `phone_number`, `platform`, `campaign_name`, ...). With amoCRM set up as
-above, set `SHEET_LEADS=on` and `SHEET_LEADS_URL` (the sheet's link; it must be open to
-anyone with the link). Every `SHEET_LEADS_MINUTES` (5) the bot reads the sheet and, for
+above, set `SHEET_LEADS=on` and `SHEET_LEADS_URL` (the sheet's link, or several links separated
+by spaces or commas; each must be open to anyone with the link). Every
+`SHEET_LEADS_MINUTES` (5) the bot reads every sheet and, for
 each row it has not handled yet:
 
 - skips rows created before `SHEET_LEADS_SINCE` and numbers that don't start with
