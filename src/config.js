@@ -55,6 +55,8 @@ module.exports = {
   amoTgUsernameFieldId: env('AMO_TG_USERNAME_FIELD_ID'),
 
   // Ad form leads from a Google Sheet into amoCRM (off unless SHEET_LEADS=on and amoCRM is set)
+  // One-time read-only amoCRM check for these numbers, written to the log at start
+  amoLookupPhones: String(env('AMO_LOOKUP_PHONES') || '').split(/[\s,]+/).filter(Boolean),
   sheetLeadsEnabled: /^(1|on|yes|true)$/i.test(env('SHEET_LEADS')),
   sheetLeadsUrl: env('SHEET_LEADS_URL'),
   sheetLeadsGid: env('SHEET_LEADS_GID'),
