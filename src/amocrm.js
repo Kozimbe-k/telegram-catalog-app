@@ -83,4 +83,24 @@ async function contactLeads(contactId) {
   return out?._embedded?.leads || [];
 }
 
-module.exports = { enabled, createLead, addNote, moveLead, setContactPhone, findContactByPhone, contactLeads };
+/**
+ * Read-only: everything amoCRM holds for a phone, as the bot's key sees it.
+ * Returns { contacts: [{ id, name, responsible_user_id, created_at, leads: [...] }], leads: [...] }
+ */
+async function lookupPhone(phone) {
+  const tail = digitsOf(phone).slice(-9);
+  if (tail.length < 9) return { contacts: [], leads: [] };
+  const found = (await amo('GET', `/contacts?query=${tail}&limit=50`))?._embedded?.contacts || [];
+  const contacts = [];
+  for (const c of found) {
+    const hasPhone = (c.custom_fields_values || []).some((f) => f.field_code === 'PHONE'
+      && (f.values || []).some((v) => digitsOf(v.value).endsWith(tail)));
+    if (!hasPhone) continue;
+    contacts.push({ id: c.id, name: c.name, responsible_user_id: c.responsible_user_id, created_at: c.created_at,
+      leads: await contactLeads(c.id) });
+  }
+  const leads = (await amo('GET', `/leads?query=${tail}&limit=50`))?._embedded?.leads || [];
+  return { contacts, leads };
+}
+
+module.exports = { enabled, createLead, addNote, moveLead, setContactPhone, findContactByPhone, contactLeads, lookupPhone };
