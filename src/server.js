@@ -232,6 +232,7 @@ server.listen(config.port, () => {
   orders.startRetryLoop();
   leads.startRetryLoop();
   sheetLeads.start();
+  sheetLeads.startImport();
   require('./amo-lookup').start();
   telegram.onContact(contacts.handle);
   telegram.startPolling();

@@ -208,6 +208,49 @@ async function runOnce() {
   }
 }
 
+/**
+ * One-time import: the rows of SHEET_IMPORT_URL whose id is in SHEET_IMPORT_IDS go to amoCRM
+ * the same way as watched rows (open lead on that phone: a note; otherwise a new lead).
+ * Rows already handled are never sent twice. Remove both settings once the log shows "[import] done".
+ */
+async function importOnce(url = config.sheetImportUrl, ids = config.sheetImportIds) {
+  if (!url || !ids.length || !amocrm.enabled()) return;
+  if (running) { setTimeout(() => importOnce(url, ids), 10000).unref(); return; }
+  running = true;
+  try {
+    const state = store.read(STATE, { done: {}, tries: {} });
+    state.done ||= {};
+    state.tries ||= {};
+    const rows = toLeads(await fetchSheet(csvUrl(url, '')));
+    const wanted = new Set(ids);
+    for (const id of ids) if (!rows.some((l) => l.key === id)) console.log(`[import] ${id}: not in the sheet`);
+    for (const lead of rows.filter((l) => wanted.has(l.key))) {
+      if (state.done[lead.key]) { console.log(`[import] ${lead.key}: already handled`); continue; }
+      const prefix = config.sheetLeadsPhonePrefix;
+      const skip = !lead.phone ? 'no phone' : prefix && !lead.phone.startsWith(prefix) ? `phone not ${prefix}` : null;
+      if (skip) { console.log(`[import] ${lead.key}: skipped (${skip})`); continue; }
+      try {
+        const out = await sendLead(lead);
+        state.done[lead.key] = { ...out, imported: true, at: new Date().toISOString() };
+        console.log(`[import] ${lead.key}: ${out.note ? `note on open lead ${out.leadId}` : `new lead ${out.leadId}`}`);
+      } catch (err) {
+        console.error(`[import] ${lead.key}: amoCRM failed:`, err.message);
+      } finally {
+        store.write(STATE, state);
+      }
+    }
+  } catch (err) {
+    console.error('[import] could not read the sheet:', err.message);
+  } finally {
+    running = false;
+    console.log('[import] done');
+  }
+}
+
+function startImport() {
+  if (config.sheetImportUrl && config.sheetImportIds.length) setTimeout(() => importOnce(), 8000).unref();
+}
+
 function start() {
   if (!config.sheetLeadsEnabled) return;
   if (!enabled()) {
@@ -219,4 +262,4 @@ function start() {
   setInterval(runOnce, config.sheetLeadsMinutes * 60 * 1000).unref();
 }
 
-module.exports = { start, runOnce, csvUrl, sheetUrls, parseCsv, normalizePhone, toLeads, pick, noteText };
+module.exports = { start, startImport, importOnce, runOnce, csvUrl, sheetUrls, parseCsv, normalizePhone, toLeads, pick, noteText };
