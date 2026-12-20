@@ -153,6 +153,17 @@ test('sheet watcher', async (t) => {
   await sl.runOnce();
   assert.strictEqual(state().done['l:7'], undefined);
   assert.strictEqual(state().done['l:23'].leadId, 504);
+
+  // one-time import of chosen rows from a sheet the watcher doesn't read
+  config.sheetLeadsUrl = `${base}/sheet.csv`;
+  sheet2.rows.push(row2(24, '2026-12-19T10:35:25-05:00', 'Ilhom', '+998919493250'), row2(25, '2026-12-19T12:07:00-05:00', 'Sharif', '+998909795055'));
+  const before2 = posts().filter((c) => c.path === '/leads/complex').length;
+  await sl.importOnce(`${base}/sheet2.csv`, ['l:24', 'l:23', 'l:99']);
+  const made = posts().filter((c) => c.path === '/leads/complex').slice(before2).map((c) => c.body[0].name);
+  assert.deepStrictEqual(made, ['Ad form, Ilhom'], 'only l:24: l:23 was handled, l:25 not chosen, l:99 not in the sheet');
+  assert.strictEqual(state().done['l:24'].imported, true);
+  await sl.importOnce(`${base}/sheet2.csv`, ['l:24']);
+  assert.strictEqual(posts().filter((c) => c.path === '/leads/complex').length, before2 + 1, 'never twice');
 });
 
 test('helpers', () => {

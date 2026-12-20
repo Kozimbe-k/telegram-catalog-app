@@ -65,6 +65,9 @@ module.exports = {
   sheetLeadsMinutes: Math.max(1, Number(env('SHEET_LEADS_MINUTES', '5')) || 5),
   sheetLeadsTag: env('SHEET_LEADS_TAG', 'Ad form'),
   sheetLeadsPhonePrefix: env('SHEET_LEADS_PHONE_PREFIX', '+998'),
+  // One-time import of chosen rows (lead ids like l:123) from a sheet, a few seconds after start
+  sheetImportUrl: env('SHEET_IMPORT_URL'),
+  sheetImportIds: String(env('SHEET_IMPORT_IDS') || '').split(/[\s,]+/).filter(Boolean),
 
   refreshMinutes: Math.max(1, Number(env('CATALOG_REFRESH_MINUTES', '15')) || 15),
 };
